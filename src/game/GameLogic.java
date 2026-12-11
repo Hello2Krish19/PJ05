@@ -1,0 +1,56 @@
+package game;
+
+/**
+ * Core game state machine (spec §11.1). Pure logic — no Swing dependency,
+ * so it stays unit-testable. Rendering lives in {@code ui/GamePanel}.
+ */
+public class GameLogic {
+
+    private GameState state;
+    private double elapsed;          // total seconds, drives animation timers
+    private Direction lastDirection; // remembered input (used from commit 2d)
+
+    public GameLogic() {
+        reset();
+    }
+
+    /** Restores the entire game to its initial TITLE state. */
+    public void reset() {
+        state = GameState.TITLE;
+        elapsed = 0;
+        lastDirection = null;
+    }
+
+    /** Advance by dt seconds. Currently only the animation clock. */
+    public void tick(double dt) {
+        elapsed += dt;
+    }
+
+    /** TITLE -> STAGE1 on any key (spec §10). */
+    public void handleStart() {
+        if (state == GameState.TITLE) {
+            state = GameState.STAGE1;
+        }
+    }
+
+    public void handleDirection(Direction dir) {
+        lastDirection = dir;
+    }
+
+    /** R key from any state: full reset back to TITLE (spec §18). */
+    public void handleRestart() {
+        reset();
+    }
+
+    public GameState state() {
+        return state;
+    }
+
+    public double elapsed() {
+        return elapsed;
+    }
+
+    public Direction lastDirection() {
+        return lastDirection;
+    }
+}
