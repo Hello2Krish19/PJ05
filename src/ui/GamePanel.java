@@ -5,6 +5,7 @@ import game.GameLogic;
 import game.GameState;
 
 import javax.swing.JPanel;
+import javax.swing.Timer;
 import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.Font;
@@ -19,8 +20,10 @@ public class GamePanel extends JPanel {
     private static final Color BG = new Color(0x0a0a1a);
     private static final int W = 800;
     private static final int H = 700;
+    private static final int TICK_MS = 16; // ~60 FPS (spec §11.4)
 
     private final GameLogic gameLogic = new GameLogic();
+    private long lastNanos = System.nanoTime();
 
     public GamePanel() {
         setPreferredSize(new Dimension(W, H));
@@ -33,6 +36,17 @@ public class GamePanel extends JPanel {
             }
         });
         javax.swing.SwingUtilities.invokeLater(this::requestFocusInWindow);
+
+        // Game-loop timer: tick logic, then repaint (spec §11.4).
+        Timer timer = new Timer(TICK_MS, e -> {
+            long now = System.nanoTime();
+            double dt = (now - lastNanos) / 1_000_000_000.0;
+            lastNanos = now;
+            gameLogic.tick(dt);
+            repaint();
+        });
+        timer.setCoalesce(true);
+        timer.start();
     }
 
     private void handleKey(KeyEvent e) {
@@ -79,12 +93,47 @@ public class GamePanel extends JPanel {
         g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING,
                 RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
 
-        // Placeholder per-state text (real screens land in commits 1d/1e).
+        if (gameLogic.state() == GameState.TITLE) {
+            drawTitle(g2);
+        } else {
+            // Placeholder for non-TITLE states (real screens in later commits).
+            g2.setFont(FontLoader.hud());
+            g2.setColor(Color.WHITE);
+            String label = "State: " + gameLogic.state();
+            int tw = g2.getFontMetrics().stringWidth(label);
+            g2.drawString(label, (W - tw) / 2, H / 2);
+        }
+    }
+
+    /** Title screen (spec §9.1). */
+    private void drawTitle(Graphics2D g2) {
+        double elapsed = gameLogic.elapsed();
+
+        // Big title, centered in the upper third.
+        g2.setFont(FontLoader.title());
+        g2.setColor(Color.YELLOW);
+        String title = "PAC-MAN: REVENGE";
+        int tw = g2.getFontMetrics().stringWidth(title);
+        g2.drawString(title, (W - tw) / 2, H / 3);
+
+        // Instructions block.
         g2.setFont(FontLoader.hud());
         g2.setColor(Color.WHITE);
-        String label = "State: " + gameLogic.state();
-        int tw = g2.getFontMetrics().stringWidth(label);
-        g2.drawString(label, (W - tw) / 2, H / 2);
+        int y = H / 3 + 60;
+        drawCentered(g2, "Move: Arrow Keys / WASD", y);
+        drawCentered(g2, "Collect pellets. Survive the ghosts.", y += 30);
+        drawCentered(g2, "Then make them pay.", y += 30);
+
+        // Blinking start prompt: on for the first half of each 0.5s cycle.
+        if ((elapsed * 2) % 1 < 0.5) {
+            g2.setColor(new Color(0x88ff88));
+            drawCentered(g2, "Press ENTER to start", y += 60);
+        }
+    }
+
+    private static void drawCentered(Graphics2D g2, String s, int y) {
+        int w = g2.getFontMetrics().stringWidth(s);
+        g2.drawString(s, (W - w) / 2, y);
     }
 
     public GameLogic gameLogic() {
