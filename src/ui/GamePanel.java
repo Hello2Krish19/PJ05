@@ -93,15 +93,24 @@ public class GamePanel extends JPanel {
         g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING,
                 RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
 
-        if (gameLogic.state() == GameState.TITLE) {
-            drawTitle(g2);
-        } else {
-            // Placeholder for non-TITLE states (real screens in later commits).
-            g2.setFont(FontLoader.hud());
-            g2.setColor(Color.WHITE);
-            String label = "State: " + gameLogic.state();
-            int tw = g2.getFontMetrics().stringWidth(label);
-            g2.drawString(label, (W - tw) / 2, H / 2);
+        switch (gameLogic.state()) {
+            case TITLE:
+                drawTitle(g2);
+                break;
+            case DEATH:
+                drawDeath(g2);
+                break;
+            case WIN:
+                drawWin(g2);
+                break;
+            default:
+                // Placeholder for other play states (real content in later phases).
+                g2.setFont(FontLoader.hud());
+                g2.setColor(Color.WHITE);
+                String label = "State: " + gameLogic.state();
+                int tw = g2.getFontMetrics().stringWidth(label);
+                g2.drawString(label, (W - tw) / 2, H / 2);
+                break;
         }
     }
 
@@ -134,6 +143,45 @@ public class GamePanel extends JPanel {
     private static void drawCentered(Graphics2D g2, String s, int y) {
         int w = g2.getFontMetrics().stringWidth(s);
         g2.drawString(s, (W - w) / 2, y);
+    }
+
+    /** Death screen (spec §9.2). */
+    private void drawDeath(Graphics2D g2) {
+        g2.setFont(FontLoader.title());
+        g2.setColor(new Color(0xff4444));
+        drawCentered(g2, "CAUGHT", H / 3 + 40);
+
+        g2.setFont(FontLoader.hud());
+        g2.setColor(Color.WHITE);
+        drawCentered(g2, "The maze claims another soul.", H / 3 + 100);
+
+        double elapsed = gameLogic.elapsed();
+        if ((elapsed * 2) % 1 < 0.5) {
+            g2.setColor(new Color(0x88ff88));
+            drawCentered(g2, "Press R to restart", H / 3 + 180);
+        }
+    }
+
+    /** Win screen (spec §9.3). */
+    private void drawWin(Graphics2D g2) {
+        g2.setFont(FontLoader.title());
+        g2.setColor(new Color(0x88ff88));
+        drawCentered(g2, "REVENGE COMPLETE", H / 3 + 40);
+
+        g2.setFont(FontLoader.hud());
+        g2.setColor(Color.WHITE);
+        drawCentered(g2, "You thought your guilt would save you.", H / 3 + 100);
+
+        g2.setFont(FontLoader.title());
+        g2.setColor(new Color(0xff4444));
+        drawCentered(g2, "Guilt: 500", H / 3 + 160);
+
+        double elapsed = gameLogic.elapsed();
+        if ((elapsed * 2) % 1 < 0.5) {
+            g2.setFont(FontLoader.hud());
+            g2.setColor(new Color(0x88ff88));
+            drawCentered(g2, "Press R to play again", H / 3 + 220);
+        }
     }
 
     public GameLogic gameLogic() {

@@ -46,6 +46,11 @@ public class GameLogic {
         return state;
     }
 
+    /** Directly set state (for testing and debug forcing). */
+    public void setState(GameState s) {
+        this.state = s;
+    }
+
     public double elapsed() {
         return elapsed;
     }
