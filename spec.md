@@ -29,20 +29,32 @@ Navigate a compact maze, collect all ordinary pellets, and avoid three ghosts. C
 |---------|----------|
 | **Pac-Man** | Yellow, animated (mouth open/close cycle). Starts at a fixed spawn position. Controlled by arrow keys or WASD. Wall collision prevents movement into walls. |
 | **Pellets** | Small, static, white/yellow dots placed on floor tiles. One pellet per designated tile. Collecting a pellet increments the `Pellets` counter. |
-| **Ghosts (×3)** | Distinctly colored (e.g., red, pink, cyan). Each uses a simple AI (random valid direction, biased toward Pac-Man). Animated (e.g., bobbing or undulating). No frightened/power-pellet mechanics exist in this stage. |
+| **Ghosts (×3)** | Exactly three ghosts, one of each behavior type defined in §3.3: **Hunter**, **Ambusher**, and **Patroller**. Distinctly colored (e.g., red, pink, cyan). Animated (e.g., bobbing or undulating). All ghosts pass freely through one another (no ghost–ghost collision). No frightened/power-pellet mechanics exist in this stage. |
 | **Walls** | Readable, visually distinct from floor. Blue or similar dark-toned tiles forming the maze boundary and interior structure. |
 | **Floor** | Dark background tiles where Pac-Man, ghosts, and pellets can exist. |
 
-### 3.3 Death Condition
+### 3.3 Ghost Behavior Types
+
+Three distinct ghost AI behaviors exist and are reused in both Stage 1 (one of each) and Stage 2 (one behavior per group). All three behaviors operate on the tile grid, respect wall collision, and may always pass through other ghosts.
+
+| Behavior | Description |
+|----------|-------------|
+| **Hunter** | Finds the quickest route to Pac-Man's **current** tile and pursues it. Path is computed over passable tiles (e.g., BFS / shortest-path), and the ghost takes one step toward Pac-Man each move. |
+| **Ambusher** | Predicts where Pac-Man **will be** from his current facing direction (current tile projected several tiles ahead along that direction, clamped at walls) and takes the quickest route to that **predicted** tile rather than Pac-Man's present tile. |
+| **Patroller** | Does not target Pac-Man. Wanders the maze, choosing among valid (non-wall) directions at intersections — effectively patrolling randomly through the corridors. |
+
+> Pathfinding detail: the Hunter and Ambusher target tiles may be recomputed each time a ghost reaches a new tile center. The Ambusher's look-ahead distance (number of tiles projected along Pac-Man's direction) is a tunable constant.
+
+### 3.4 Death Condition
 Pac-Man's bounding position overlaps a ghost's bounding position → **Death Screen**.
 
-### 3.4 Completion Condition
+### 3.5 Completion Condition
 All pellets collected → Transition to Stage 2.
 
-### 3.5 Constraints
+### 3.6 Constraints
 - No power pellets.
 - No frightened-ghost behavior.
-- The total number of pellets collected is recorded as `totalPelletsCollected` for use in the Final Sequence.
+- The total number of pellets collected is tracked by the `Pellets:` counter (shown as a single HUD line) and is the value that must be restored during the Final Sequence.
 
 ---
 
@@ -63,19 +75,20 @@ Kill all nine ghosts. Displayed objective text: **"Make them pay."**
 
 Nine ghosts are arranged in **three adjacent groups** at the start of the stage.
 
-| Group | Composition | Color |
-|-------|-------------|-------|
-| Group A | 2 large ghosts + 1 small ghost | All share color A (e.g., orange) |
-| Group B | 2 large ghosts + 1 small ghost | All share color B (e.g., magenta) |
-| Group C | 2 large ghosts + 1 small ghost | All share color C (e.g., lime) |
+| Group | Behavior | Composition | Color |
+|-------|----------|-------------|-------|
+| Group A | **Hunter** (see §3.3) | 2 normal ghosts + 1 small ghost | All share color A (e.g., orange) |
+| Group B | **Ambusher** (see §3.3) | 2 normal ghosts + 1 small ghost | All share color B (e.g., magenta) |
+| Group C | **Patroller** (see §3.3) | 2 normal ghosts + 1 small ghost | All share color C (e.g., lime) |
 
-- **Large ghosts**: Visibly larger sprite/tile size than Pac-Man.
-- **Small ghosts**: Visibly smaller sprite/tile size than Pac-Man.
+- **Normal ghosts**: Standard sprite/tile size, comparable to Pac-Man.
+- **Small ghosts**: Half the size of a normal ghost.
+- All nine ghosts pass freely through one another at all times (no ghost–ghost collision).
 
 ### 4.4 Ghost Behavior
 
 1. **Idle Phase**: All nine ghosts remain completely stationary until Pac-Man kills the first ghost.
-2. **Active Phase**: After the first ghost is killed, all remaining ghosts move **independently** (no longer grouped). They use simple wandering or evasive AI (may attempt to flee Pac-Man).
+2. **Active Phase**: After the first ghost is killed, all remaining ghosts move **independently** (no longer grouped). Each ghost follows the behavior type of its original group: Group A ghosts hunt, Group B ghosts ambush, and Group C ghosts patrol (see §3.3). Ghosts always pass through one another.
 3. **Speed Scaling**: Each time a ghost is killed, all surviving ghosts' speed increases incrementally, but **never exceeds Pac-Man's speed**.
 4. **Death**: When Pac-Man's position overlaps a ghost's position, that ghost is **permanently removed**. Its death position (tile coordinates) is recorded in an ordered list.
 
@@ -96,12 +109,11 @@ None in Stage 2. Contact kills the ghost, not Pac-Man.
 
 ### 5.1 Monster Reveal
 
-After the 5-second wait post-Sta
-ge 2 completion:
+After the 5-second wait following Stage 2 completion:
 - A **huge, stationary green Pac-Man-like monster** with **red eyes** and a **screaming mouth** appears in the **dark upper third** of the screen.
 - The monster is **purely decorative**: it never moves, chases, attacks, or collides with Pac-Man.
 - The monster **cannot kill the player**.
-- The maze is reconfigured as an **encounter box**: a simple, open, symmetric arena with walls only on the perimeter (minimal interior obstacles).
+- The maze **stays exactly the same** as in Stages 1–2 (same walls, same paths). The challenge is maneuvering this familiar maze to reach the safe square in time; the existing maze structure itself is the obstacle.
 
 ### 5.2 Sub-Phase A — Safe Square Survival
 
@@ -124,7 +136,7 @@ The player must survive **three (3) rounds**:
 
 **Objective text**: "Restore the pellets."
 
-- Pac-Man must "restore" pellets by walking over each floor tile in the encounter box.
+- Pac-Man must "restore" pellets by walking over each floor tile in the (unchanged) maze.
 - The **first time** Pac-Man enters a floor tile, a **yellow pellet is dropped** onto that tile (if that tile has not already been restored).
 - **No duplicates**: if Pac-Man re-enters a tile that already has a restored pellet, nothing happens.
 - The `Pellets` counter **decreases** with each restored pellet.
@@ -153,7 +165,7 @@ The player must survive **three (3) rounds**:
 
 | Statistic | Display Rule | Behavior |
 |-----------|-------------|----------|
-| **Pellets** | Always visible | Increases in Stage 1 on collection. Decreases in Sub-Phase B on restoration. |
+| **Pellets** | Always visible as a single line, `Pellets: <n>` | Increases in Stage 1 on collection. Decreases in Sub-Phase B on restoration. |
 | **Fear** | Always visible | In Stage 1: rises faster when ghosts are nearby (distance-based). In Stage 2: decreases as ghosts are killed, clamped at 0. In Final Sequence: rises at ~10/second. |
 
 ### 6.2 Ending-Only Counter
@@ -164,7 +176,7 @@ The player must survive **three (3) rounds**:
 
 ### 6.3 Objective Text
 
-- Displayed **beneath** the statistics area, **above** the maze.
+- Displayed **beneath the maze, on the right side** (statistics occupy the opposite, upper-left corner).
 - Shows the **current phase objective** (e.g., "Collect all pellets", "Make them pay", "Reach the safe square before the flash", "Restore the pellets", "You thought your guilt would save you").
 
 ---
@@ -187,8 +199,8 @@ The player must survive **three (3) rounds**:
 | Zone | Screen Area | Contents |
 |------|-------------|----------|
 | **Upper Third** | ~Top 33% of window | Mostly empty during Stages 1–2. Monster appears here during Final Sequence. |
-| **Statistics Corner** | Top-right corner | `Pellets`, `Fear`, and (during ending) `Guilt` counters. |
-| **Objective Bar** | Beneath statistics, above maze | Current objective text, horizontally centered. |
+| **Statistics Corner** | Upper-left corner | `Pellets`, `Fear`, and (during ending) `Guilt` counters, each on its own line. |
+| **Objective Line** | Beneath the maze, on the right side | Current objective text. |
 | **Maze Area** | Horizontally centered, lower half (starting somewhat below screen midpoint) | The playable maze/encounter box. |
 
 ### 7.4 Visual Requirements
@@ -280,7 +292,7 @@ src/
 │   ├── pacman/
 │   │   └── PacMan.java    # Position, direction, speed, animation frame, color
 │   ├── ghosts/
-│   │   ├── Ghost.java     # Base ghost: position, size, color, speed, alive, AI
+│   │   ├── Ghost.java     # Ghost: position, size, color, speed, alive, behavior (HUNTER/AMBUSHER/PATROLLER)
 │   │   └── GhostManager.java  # Manages groups, speed scaling, death recording
 │   ├── FinalSequence.java # Safe square logic, pellet restore, guilt countdown
 │   └── HudModel.java      # Pellets count, Fear value, Guilt value, Objective text
@@ -324,11 +336,11 @@ src/
 - Nine ghosts arranged in three adjacent groups in the upper-center region.
 - Pac-Man spawns in the lower-center area.
 
-### 12.3 Final Sequence Encounter Box
+### 12.3 Final Sequence Maze
 
-- Replaces the maze with a simple **open arena**: rectangular boundary walls, no (or minimal) interior walls.
-- Dimensions fit the same tile grid for rendering consistency.
-- Green-outlined safe square is placed randomly within the open floor area (not on a wall tile).
+- The maze **does not change**: it is identical to the Stage 1 / Stage 2 maze (same walls and same paths).
+- The player navigates this unchanged maze to reach the randomly placed green-outlined safe square before each flash; the safe square is always on a floor tile, never a wall tile.
+- Keeping the maze identical makes the safe-square rounds a movement/positioning challenge rather than a new layout.
 
 ---
 
@@ -411,6 +423,10 @@ At least **10 JUnit tests** covering pure game logic (no Swing dependency):
 | 12 | `testGuiltAcceleratingRate` | Guilt value at t=5 is less than at t=10, demonstrating acceleration. |
 | 13 | `testFearRapidlyIncreasesInFinalSequence` | Fear increases at ~10/sec during the Final Sequence. |
 | 14 | `testRestartResetsAll` | R-key restart resets game to initial state (all counters, positions, phase). |
+| 15 | `testHunterMovesTowardPacman` | A Hunter ghost's shortest path targets Pac-Man's current tile and it moves one step closer. |
+| 16 | `testAmbusherTargetsPrediction` | An Ambusher ghost's target tile is ahead of Pac-Man along his facing direction, not his current tile. |
+| 17 | `testPatrollerDoesNotTargetPacman` | A Patroller ghost chooses from valid non-wall directions and does not use Pac-Man's position as a target. |
+| 18 | `testGhostsPassThroughEachOther` | Two ghosts occupying/overlapping the same tile do not collide or block each other's movement. |
 
 ---
 
@@ -432,7 +448,7 @@ The project `README.md` must include:
 | Rule | Detail |
 |------|--------|
 | Monster cannot kill | No collision check between Pac-Man and the green monster entity. |
-| Ghosts in Final Sequence | Ghosts do not appear in the encounter box (except as grey ghosts in the ending reveal, non-interactive). |
+| Ghosts in Final Sequence | Ghosts do not appear during the Final Sequence (except as grey ghosts in the ending reveal, non-interactive). |
 | Pac-Man wrapping | No tunnel wrapping in this game (walls fully enclose the maze). |
 | Multiple ghosts same tile | Permitted; no ghost–ghost collision. |
 | Safe square reuse | Each round generates a new random position. |
@@ -440,4 +456,5 @@ The project `README.md` must include:
 | Timer precision | 10-second timers should be accurate to within ±100ms. |
 | Flash effect | Lasts ~1 second (brief white overlay), then fades back to normal. |
 | Fade-to-black | ~2-second transition before Win Screen. |
-| Restart behavior | R key available in every state. Resets `totalPelletsCollected`, all positions, counters, death records, phase to TITLE. |
+| Restart behavior | R key available in every state. Resets the `Pellets:` count, all positions, all counters, death records, and the phase back to TITLE. |
+| Ghost pass-through | All ghosts (Stages 1 and 2) can always move through one another; only ghost–Pac-Man overlap matters. |
