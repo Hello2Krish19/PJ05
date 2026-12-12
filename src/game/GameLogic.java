@@ -9,6 +9,7 @@ public class GameLogic {
     private GameState state;
     private double elapsed;          // total seconds, drives animation timers
     private Direction lastDirection; // remembered input (used from commit 2d)
+    private Maze maze;               // tile-grid model (commit 2a), shared by all phases
 
     public GameLogic() {
         reset();
@@ -19,6 +20,12 @@ public class GameLogic {
         state = GameState.TITLE;
         elapsed = 0;
         lastDirection = null;
+        maze = new Maze(); // fresh maze each run; pellet overlay reset added in 3c
+    }
+
+    /** The maze model, used by both rendering and (later) gameplay logic. */
+    public Maze maze() {
+        return maze;
     }
 
     /** Advance by dt seconds. Currently only the animation clock. */

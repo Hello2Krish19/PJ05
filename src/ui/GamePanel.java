@@ -3,6 +3,7 @@ package ui;
 import game.Direction;
 import game.GameLogic;
 import game.GameState;
+import game.Maze;
 
 import javax.swing.JPanel;
 import javax.swing.Timer;
@@ -23,7 +24,20 @@ public class GamePanel extends JPanel {
     private static final int TICK_MS = 16; // ~60 FPS (spec §11.4)
 
     private final GameLogic gameLogic = new GameLogic();
+    private final SpriteRenderer renderer = new SpriteRenderer();
     private long lastNanos = System.nanoTime();
+
+    // Maze pixel size is fixed by the 17×13 grid (commit 2a) — computed here so
+    // the origin is a stable class constant (spec §7.3).
+    private static final int MAZE_PX_W = 17 * Maze.TILE;
+    private static final int MAZE_PX_H = 13 * Maze.TILE;
+
+    /**
+     * Maze origin (commit 2b, spec §7.3): horizontally centered, placed in the
+     * lower half with a tall empty upper third reserved for the monster.
+     */
+    private static final int MAZE_ORIGIN_X = (W - MAZE_PX_W) / 2;
+    private static final int MAZE_ORIGIN_Y = H - MAZE_PX_H - 70;
 
     public GamePanel() {
         setPreferredSize(new Dimension(W, H));
@@ -96,6 +110,10 @@ public class GamePanel extends JPanel {
         switch (gameLogic.state()) {
             case TITLE:
                 drawTitle(g2);
+                break;
+            case STAGE1:
+                // Commit 2b: render the maze, centered and low (spec §7.3).
+                renderer.drawMaze(g2, gameLogic.maze(), MAZE_ORIGIN_X, MAZE_ORIGIN_Y);
                 break;
             case DEATH:
                 drawDeath(g2);
