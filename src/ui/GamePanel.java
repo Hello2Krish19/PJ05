@@ -114,6 +114,13 @@ public class GamePanel extends JPanel {
             case STAGE1:
                 // Commit 2b: render the maze, centered and low (spec §7.3).
                 renderer.drawMaze(g2, gameLogic.maze(), MAZE_ORIGIN_X, MAZE_ORIGIN_Y);
+                // Commit 2c: HUD upper-left, objective right-aligned beneath maze (spec §6.3).
+                renderer.drawHud(g2, gameLogic.hud());
+                renderer.drawObjective(g2, gameLogic.hud().objective,
+                        MAZE_ORIGIN_X + MAZE_PX_W, MAZE_ORIGIN_Y + MAZE_PX_H);
+                // Commit 2d: debug yellow square (replaced by real Pac-Man in 3a).
+                renderer.drawDebugPacman(g2, gameLogic.pacCol(), gameLogic.pacRow(),
+                        MAZE_ORIGIN_X, MAZE_ORIGIN_Y);
                 break;
             case DEATH:
                 drawDeath(g2);
