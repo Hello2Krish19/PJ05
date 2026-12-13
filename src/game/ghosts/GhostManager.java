@@ -1,6 +1,8 @@
 package game.ghosts;
 
+import game.Direction;
 import game.Maze;
+import game.Point;
 
 import java.awt.Color;
 import java.util.ArrayList;
@@ -15,8 +17,8 @@ import java.util.List;
  * Ghosts pass freely through one another (spec §3.2 / §18):
  * no ghost–ghost collision is ever tested.
  * <p>
- * In commit 3d the manager spawns ghosts and provides access for rendering.
- * Ghost AI movement (Hunter/Ambusher/Patroller) arrives in commits 3f–3h.
+ * Commit 3d: spawn + rendering access. Commit 3f: Hunter AI.
+ * Ambusher (3g) and Patroller (3h) remain static until their commits.
  */
 public class GhostManager {
 
@@ -34,9 +36,36 @@ public class GhostManager {
     public void spawnStage1Ghosts() {
         ghosts.clear();
         double speed = 2.5;
-        ghosts.add(new Ghost(0, 5, 1, new Color(0xff0000), Ghost.Behavior.HUNTER,    speed));
-        ghosts.add(new Ghost(1, 8, 1, new Color(0xffb8ff), Ghost.Behavior.AMBUSHER,  speed));
-        ghosts.add(new Ghost(2, 11, 1, new Color(0x00ffff), Ghost.Behavior.PATROLLER, speed));
+        spawn(0, 5, 1,  new Color(0xff0000), Ghost.Behavior.HUNTER,    speed);
+        spawn(1, 8, 1,  new Color(0xffb8ff), Ghost.Behavior.AMBUSHER,  speed);
+        spawn(2, 11, 1, new Color(0x00ffff), Ghost.Behavior.PATROLLER, speed);
+    }
+
+    /**
+     * Spawn a ghost at an arbitrary tile (commit 3f, for AI testing and
+     * future Stage 2 group placement).
+     *
+     * @throws IllegalArgumentException if the tile is not floor
+     */
+    public void spawn(int id, int col, int row, Color color,
+                      Ghost.Behavior behavior, double speedTiles) {
+        if (mazeRef != null && !mazeRef.isFloor(col, row)) {
+            throw new IllegalArgumentException("Cannot spawn ghost on wall tile " + col + "," + row);
+        }
+        ghosts.add(new Ghost(id, col, row, color, behavior, speedTiles));
+    }
+
+    /** Maze reference used to validate spawn tiles; set by {@link #updateAll}. */
+    private Maze mazeRef;
+
+    /**
+     * Index of the first ghost with the given behavior, or -1 if none.
+     */
+    public int indexOfBehavior(Ghost.Behavior b) {
+        for (int i = 0; i < ghosts.size(); i++) {
+            if (ghosts.get(i).behavior() == b) return i;
+        }
+        return -1;
     }
 
     /** Remove all ghosts. */
@@ -68,22 +97,99 @@ public class GhostManager {
         return n;
     }
 
-    // ── Update (stubs for commit 3d; real AI in 3f–3h) ──────────────
+    // ── Update ──────────────────────────────────────────────────────
 
     /**
      * Update all ghosts by dt seconds.
      * <p>
-     * In commit 3d this is a no-op for movement (ghosts are static placeholders).
-     * Commits 3f–3h will implement Hunter/Ambusher/Patroller AI here.
+     * Commit 3f: HUNTER AI implemented; AMBUSHER and PATROLLER remain
+     * static placeholders until commits 3g and 3h.
      *
      * @param dt     elapsed seconds
-     * @param maze   maze model (for wall checks)
+     * @param maze   maze model (for wall checks + pathfinding)
      * @param pacCol Pac-Man's current tile column (for AI targeting)
      * @param pacRow Pac-Man's current tile row
-     * @param pacFacing Pac-Man's current facing (for Ambusher prediction)
+     * @param pacFacing Pac-Man's current facing (for Ambusher prediction, commit 3g)
      */
     public void updateAll(double dt, Maze maze, int pacCol, int pacRow, game.Direction pacFacing) {
-        // Commit 3d: ghosts are static placeholders.
-        // Commit 3f–3h: implement per-behavior movement here.
+        this.mazeRef = maze;
+        Point pac = new Point(pacCol, pacRow);
+        for (Ghost g : ghosts) {
+            if (!g.alive() || !g.moving()) continue;
+            if (g.behavior() == Ghost.Behavior.HUNTER) {
+                tickHunter(g, dt, maze, pac);
+            }
+            // AMBUSHER (3g) and PATROLLER (3h): no movement yet.
+        }
+    }
+
+    /**
+     * Hunter AI (commit 3f, spec §3.3): pursue Pac-Man's current tile.
+     * <p>
+     * At every tile center the ghost re-plans via {@link Maze#pathNextStep}
+     * and sets its heading to the first step of a shortest path toward
+     * Pac-Man. Because {@code pathNextStep} is optimal on an unweighted
+     * grid, this converges in exactly the shortest-path number of tiles
+     * and can never be trapped facing a dead end (verified in
+     * tests/HunterTest.java). Re-planning at each center — rather than
+     * greedily continuing straight — is what keeps the path optimal even
+     * when a Manhattan-greedy heading would wander into a dead-end pocket.
+     * <p>
+     * Sub-tile motion mirrors {@code GameLogic.tickPacMan}: advance
+     * {@code speed*dt} tiles, snapping across tile centers, stop at walls.
+     */
+    private void tickHunter(Ghost g, double dt, Maze maze, Point pac) {
+        Direction facing = g.facing();
+
+        // ── At (or near) a tile center: (re)plan toward Pac-Man ────────
+        if (g.isAtTileCenter()) {
+            facing = directionTo(g, pac); // null == on target / no route
+            if (facing == null) {
+                g.setFacing(null);
+                return; // hold position
+            }
+            g.setFacing(facing);
+        }
+        if (facing == null) return;
+
+        // ── Advance along facing, snapping across tile centers ─────────
+        double p = g.progress() + g.speedTiles() * dt;
+        while (p >= 1.0) {
+            int nc = g.tileCol(), nr = g.tileRow();
+            switch (facing) {
+                case UP:    nr--; break;
+                case DOWN:  nr++; break;
+                case LEFT:  nc--; break;
+                case RIGHT: nc++; break;
+            }
+            g.setTile(nc, nr);
+            p -= 1.0;
+            if (!maze.canMove(nc, nr, facing)) {
+                g.setProgress(0.0);
+                g.setFacing(null);
+                return;
+            }
+        }
+        g.setProgress(p);
+    }
+
+    /**
+     * Heading of the first step toward {@code pac} from the ghost's tile,
+     * or {@code null} when already on the target tile (or no route — cannot
+     * happen in the fully-connected Stage 1 maze).
+     */
+    private Direction directionTo(Ghost g, Point pac) {
+        Point step = mazeRef.pathNextStep(new Point(g.tileCol(), g.tileRow()), pac);
+        if (step == null) return null;
+        return delta(g.tileCol(), g.tileRow(), step.col, step.row);
+    }
+
+    /** Unit direction from tile (c1,r1) to its 4-neighbor (c2,r2). */
+    private static Direction delta(int c1, int r1, int c2, int r2) {
+        if (c2 == c1 + 1) return Direction.RIGHT;
+        if (c2 == c1 - 1) return Direction.LEFT;
+        if (r2 == r1 + 1) return Direction.DOWN;
+        if (r2 == r1 - 1) return Direction.UP;
+        return null;
     }
 }
