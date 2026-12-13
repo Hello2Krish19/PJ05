@@ -1,5 +1,6 @@
 package game;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -183,6 +184,69 @@ public class Maze {
      */
     public Point randomFloorTile(Random rng) {
         return floorTilesList.get(rng.nextInt(floorTilesList.size()));
+    }
+
+    // ─── Pathfinding (commit 3e, spec §3.3) ───────────────────────
+
+    /**
+     * First tile of a shortest path from {@code from} to {@code to}
+     * over floor tiles (BFS, 4-neighbors).
+     * <p>
+     * Ghost AI (commits 3f–3h) calls this each time a ghost is at a
+     * tile center: the returned tile is the one to step onto next.
+     * Because BFS on an unweighted grid is optimal, repeatedly calling
+     * {@code pathNextStep(cur, target)} converges on the target in
+     * exactly the shortest distance steps.
+     *
+     * @param from current tile (must be a floor tile)
+     * @param to   target tile (must be a floor tile)
+     * @return the floor tile adjacent to {@code from} to step onto first,
+     *         or {@code null} if either point is a wall or out of
+     *         bounds, if {@code from} equals {@code to} (no step
+     *         needed), or if {@code to} is unreachable from {@code from}
+     */
+    public Point pathNextStep(Point from, Point to) {
+        if (from == null || to == null) return null;
+        if (!isFloor(from.col, from.row) || !isFloor(to.col, to.row)) return null;
+        if (from.equals(to)) return null;
+
+        boolean[][] visited = new boolean[rows][cols];
+        Point[][] prev = new Point[rows][cols];
+        ArrayDeque<Point> queue = new ArrayDeque<>();
+
+        visited[from.row][from.col] = true;
+        queue.add(from);
+
+        // BFS from `from`; stop as soon as `to` is reached.
+        while (!queue.isEmpty() && !visited[to.row][to.col]) {
+            Point cur = queue.poll();
+            for (Direction d : Direction.values()) {
+                int nc = cur.col, nr = cur.row;
+                switch (d) {
+                    case UP:    nr--; break;
+                    case DOWN:  nr++; break;
+                    case LEFT:  nc--; break;
+                    case RIGHT: nc++; break;
+                }
+                if (inBounds(nc, nr) && isFloor(nc, nr) && !visited[nr][nc]) {
+                    visited[nr][nc] = true;
+                    prev[nr][nc] = cur;
+                    queue.add(new Point(nc, nr));
+                }
+            }
+        }
+
+        if (!visited[to.row][to.col]) return null; // unreachable
+
+        // Walk back from `to` along BFS parents until the parent is
+        // `from`; the tile at that point is the first step of the path.
+        Point step = to;
+        while (prev[step.row][step.col] != null
+                && !prev[step.row][step.col].equals(from)) {
+            step = prev[step.row][step.col];
+        }
+        if (prev[step.row][step.col] == null) return null; // defensive
+        return step;
     }
 
     // ─── Pellet accessors (commit 3c) ─────────────────────────────

@@ -1,4 +1,4 @@
-# Zoo.md — Phase 3 in progress (commits 1a–3d done)
+# Zoo.md — Phase 3 in progress (commits 1a–3e done)
 
 ## What exists
 
@@ -15,13 +15,14 @@
 | `src/game/GameState.java` | 9-value enum |
 | `src/game/Direction.java` | `UP/DOWN/LEFT/RIGHT` |
 | `src/game/Point.java` | Immutable `(col, row)` tile coordinate; proper `equals`/`hashCode`/`toString` |
-| `src/game/Maze.java` | Tile-grid model; `WALL=0`/`FLOOR=1`/`TILE=26` constants; Stage 1 layout (17×13, 99 floor tiles); pellet overlay `boolean[][]` (one per floor tile); accessors `cols()`, `rows()`, `isWall`, `isFloor`, `inBounds`, `tile`, `floorTiles()`, `floorCount()`, `canMove`, `randomFloorTile(Random)`, `pixelWidth()`, `pixelHeight()`, `hasPellet(c,r)`, `totalPelletCount()`, `pelletCount()`, `removePellet(c,r)`, `reset()` (restores pellets) |
+| `src/game/Maze.java` | Tile-grid model; `WALL=0`/`FLOOR=1`/`TILE=26` constants; Stage 1 layout (17×13, 99 floor tiles); pellet overlay `boolean[][]` (one per floor tile); accessors `cols()`, `rows()`, `isWall`, `isFloor`, `inBounds`, `tile`, `floorTiles()`, `floorCount()`, `canMove`, `randomFloorTile(Random)`, `pathNextStep(from, to)` (commit 3e BFS), `pixelWidth()`, `pixelHeight()`, `hasPellet(c,r)`, `totalPelletCount()`, `pelletCount()`, `removePellet(c,r)`, `reset()` (restores pellets) |
 | `src/game/HudModel.java` | Pure data: `int pellets`, `int fear`, `int guilt`, `String objective`, `boolean showGuilt`; `reset()` zeroes all fields |
 | `src/game/GameLogic.java` | Pure (no Swing): `state`, `elapsed`, `lastDirection`, `maze`, `hud`, `pacMan`, `ghosts`; `tick(dt)` (calls `tickPacMan` + `tickPellets` + `ghosts.updateAll` for STAGE1), `handleStart()`, `handleDirection(d)`, `handleRestart()`, `maze()`, `hud()`, `pacMan()`, `ghosts()`, `setState(s)` |
 | `src/tests/PacManMoveTest.java` | Headless movement verification (commit 3a): 13 tests for spawn, move, wall-block, reversal, cornering |
 | `src/tests/VerticalMoveTest.java` | Regression test for vertical cornering fix: 8 tests (W/S from spawn blocked, approach col 7/11 + buffer UP, reverse DOWN, corridor travel) |
 | `src/tests/PelletTest.java` | Headless pellet verification (commit 3c): 25 tests for placement, collection, counter, STAGE1→STAGE2 transition, maze reset, full restart |
 | `src/tests/GhostTest.java` | Headless ghost verification (commit 3d): 27 tests for spawn count/positions/behaviors/colors/speed, alive state, pixel position, restart reset |
+| `src/tests/PathTest.java` | Headless BFS verification (commit 3e): 23 tests for degenerate cases, straight corridors, wall detours, optimal convergence vs independent BFS reference, unreachable tiles, adjacent-floor invariant |
 
 ## Key implementation decisions (read before continuing)
 
@@ -78,6 +79,13 @@
 - `GameLogic`: `ghosts` field created in `reset()` via `new GhostManager()` + `spawnStage1Ghosts()`; `tick` calls `ghosts.updateAll(...)` for STAGE1; `ghosts()` accessor for rendering.
 - Verified: 27/27 headless tests pass (`tests/GhostTest.java`) — spawn count/positions/behaviors/colors/speed, alive state, pixel position, restart reset.
 
+**BFS pathfinding (commit 3e):**
+- `Maze.pathNextStep(Point from, Point to)`: BFS over floor tiles (4-neighbors, `ArrayDeque`, visited + parent arrays), stops expanding as soon as `to` is visited; walks the parent chain back from `to` until it reaches `from`, returning that first step.
+- Contract: returns `null` when either point is a wall/out-of-bounds, when `from == to` (no step needed — caller should stop), or when `to` is unreachable (sealed region). Otherwise returns a floor tile that is exactly 1 Manhattan step from `from`.
+- **Greedy-step convergence property:** repeatedly calling `pathNextStep(cur, target)` from a ghost at tile centers reaches the target in exactly the BFS-optimal number of steps (verified for 6 start tiles against an independent reference BFS). This is what makes commits 3f/3g trivial: ghost just steps onto the returned tile each time it reaches a center.
+- No caching/memoization — maze is 17×13, BFS is microseconds; ghosts recompute per tile center (spec §3.3 note).
+- Verified: 23/23 headless tests pass (`tests/PathTest.java`).
+
 **`FontLoader` variants derive from a cached static base on each call** (not themselves cached); `registerFont` only for loaded TTFs, never the fallback.
 
 **`SpriteRenderer` is stateless** — all methods take their data as parameters. No fields beyond constants. This makes it trivially reusable across phases and testable in isolation.
@@ -114,6 +122,11 @@
 
 ## Done
 
+### Commit 3e — BFS pathfinding helper ✅
+- `src/game/Maze.java`: added `pathNextStep(Point from, Point to)` — BFS over floor tiles (4-neighbors), returns first step of a shortest path; `null` for wall/out-of-bounds/same-tile/unreachable.
+- `src/tests/PathTest.java`: 23 headless checks — degenerate args, adjacent + straight-corridor first steps, wall-detour correctness (col-7 route over col-3 route), optimal-convergence vs an independent reference BFS for 6 start tiles, sealed-tile unreachable both directions, adjacent-floor invariant across all 98 reachable tiles.
+- All 73 prior headless tests still pass (13 PacManMove + 8 VerticalMove + 25 Pellet + 27 Ghost).
+
 ### Commit 3d — Ghost entity + rendering + bobbing ✅
 - `src/game/ghosts/Ghost.java`: tile-grid entity with `id`, `Behavior` enum (`HUNTER`/`AMBUSHER`/`PATROLLER`), `small`/`alive`/`moving` flags, `speedTiles=2.5`; same `pixelX`/`pixelY` model as PacMan.
 - `src/game/ghosts/GhostManager.java`: `spawnStage1Ghosts()` (red (5,1), pink (8,1), cyan (11,1)), `updateAll` stub, `isAnyAlive`, `aliveCount`. No ghost–ghost collision (spec §3.2).
@@ -138,11 +151,7 @@
 - All 13 existing headless tests still pass.
 
 
-## Next up: Phase 3 — Stage 1 (commits 3e–3i)
-
-### Commit 3e — BFS pathfinding helper
-- Add `Maze.pathNextStep(Point from, Point to)` returning the first tile of a shortest path over floor tiles (BFS, 4-neighbors, spec §3.3). Returns null when unreachable.
-- **Verify**: unit-testable; returns null when unreachable, valid neighbor otherwise.
+## Next up: Phase 3 — Stage 1 (commits 3f–3i)
 
 ### Commit 3f–3h — Ghost AIs
 - **3f Hunter**: target = Pac-Man's current tile; on reaching tile center, call `pathNextStep`, step one tile toward Pac-Man.
