@@ -1,10 +1,14 @@
 package ui;
 
+import game.Direction;
 import game.HudModel;
 import game.Maze;
+import game.ghosts.Ghost;
 
 import java.awt.Color;
 import java.awt.Graphics2D;
+import java.awt.BasicStroke;
+import java.util.List;
 
 /**
  * All sprite/maze drawing (spec §11.1 Rendering layer).
@@ -59,6 +63,31 @@ public class SpriteRenderer {
     }
 
     /**
+     * Commit 3c: draw all remaining pellets as small white/yellow dots
+     * centered on their floor tiles (spec §3.2, §7.4).
+     *
+     * @param g        target graphics context
+     * @param maze     maze model (provides pellet overlay)
+     * @param originX  pixel x of the maze's top-left tile (0,0)
+     * @param originY  pixel y of the maze's top-left tile (0,0)
+     */
+    public void drawPellets(Graphics2D g, Maze maze, int originX, int originY) {
+        int tile = Maze.TILE;
+        g.setColor(new Color(0xffffcc)); // warm white/yellow pellet
+        int r = 3; // ~3px radius dot
+        int d = 2 * r;
+        for (int row = 0; row < maze.rows(); row++) {
+            for (int col = 0; col < maze.cols(); col++) {
+                if (maze.hasPellet(col, row)) {
+                    int cx = originX + col * tile + tile / 2;
+                    int cy = originY + row * tile + tile / 2;
+                    g.fillOval(cx - r, cy - r, d, d);
+                }
+            }
+        }
+    }
+
+    /**
      * Draw the statistics corner in the upper-left (spec §6.1 / §7.3).
      * <p>
      * Each visible counter on its own line:
@@ -104,23 +133,129 @@ public class SpriteRenderer {
     }
 
     /**
-     * Commit 2d: draw the debug Pac-Man placeholder — a solid yellow square
-     * occupying tile ({@code col},{@code row}), with a small inset so tile
-     * boundaries remain visible. Removed in commit 3a.
+     * Commit 3d: draw all ghosts (spec §3.2, §7.4).
+     * <p>
+     * Each ghost is a classic dome with a wavy skirt that bobs by
+     * {@code phase = (int)(elapsed * 6 + ghost.id()) % 2}.
      *
      * @param g        target graphics context
-     * @param col      tile column of the square (0-indexed)
-     * @param row      tile row of the square (0-indexed)
+     * @param ghosts   list of ghosts to render
      * @param originX  pixel x of the maze's top-left tile (0,0)
      * @param originY  pixel y of the maze's top-left tile (0,0)
+     * @param elapsed  total elapsed seconds (drives bobbing animation)
      */
-    public void drawDebugPacman(Graphics2D g, int col, int row, int originX, int originY) {
+    public void drawGhosts(Graphics2D g, List<Ghost> ghosts, int originX, int originY, double elapsed) {
         int tile = Maze.TILE;
-        int inset = 3;
-        g.setColor(Color.YELLOW);
-        g.fillRect(originX + col * tile + inset,
-                   originY + row * tile + inset,
-                   tile - 2 * inset,
-                   tile - 2 * inset);
+        for (Ghost ghost : ghosts) {
+            if (!ghost.alive()) continue;
+            double cx = ghost.pixelX(originX);
+            double cy = ghost.pixelY(originY);
+            int size = ghost.small() ? tile - 10 : tile - 4;
+            int bob = (int)(elapsed * 6 + ghost.id()) % 2;
+            // Bob offset: 2px up on odd frames
+            double bobOffset = (bob == 1) ? -2.0 : 0.0;
+            drawGhost(g, cx, cy + bobOffset, size, ghost.color());
+        }
+    }
+
+    /**
+     * Draw a single ghost: classic dome body + wavy skirt + two eyes.
+     *
+     * @param g     target graphics context
+     * @param cx    pixel x-center
+     * @param cy    pixel y-center
+     * @param size  total height in pixels
+     * @param color ghost body color
+     */
+    private void drawGhost(Graphics2D g, double cx, double cy, int size, Color color) {
+        int r = size / 2;
+        int x = (int)(cx - r);
+        int y = (int)(cy - r);
+
+        // Body: dome (top half) + rectangular sides
+        g.setColor(color);
+        // Dome: upper half-circle
+        g.fillArc(x, y, size, size, 0, 180);
+        // Sides: rectangle from mid-height down
+        int sideTop = y + r;
+        int sideH = r - 4; // leave room for skirt
+        g.fillRect(x, sideTop, size, sideH);
+
+        // Wavy skirt: 3 bumps at the bottom
+        int skirtY = y + size - 4;
+        int bumpW = size / 3;
+        for (int i = 0; i < 3; i++) {
+            int bx = x + i * bumpW;
+            g.fillArc(bx, skirtY - bumpW / 2, bumpW, bumpW, 180, 180);
+        }
+
+        // Eyes: two white circles with dark pupils, centered in upper half
+        int eyeR = Math.max(3, size / 8);
+        int eyeY = y + r / 2;
+        int eyeOffset = size / 5;
+        // Left eye
+        g.setColor(Color.WHITE);
+        g.fillOval((int)(cx - eyeOffset - eyeR), eyeY - eyeR, eyeR * 2, eyeR * 2);
+        // Right eye
+        g.fillOval((int)(cx + eyeOffset - eyeR), eyeY - eyeR, eyeR * 2, eyeR * 2);
+        // Pupils
+        g.setColor(Color.BLACK);
+        int pupilR = Math.max(2, eyeR / 2);
+        g.fillOval((int)(cx - eyeOffset - pupilR), eyeY - pupilR, pupilR * 2, pupilR * 2);
+        g.fillOval((int)(cx + eyeOffset - pupilR), eyeY - pupilR, pupilR * 2, pupilR * 2);
+    }
+
+    /**
+     * Commit 3b: draw Pac-Man as a pie wedge whose mouth open-angle
+     * oscillates over 4 frames (spec §3.2 / §7.4).
+     * <p>
+     * The mouth direction is determined by {@code facing}. When {@code facing}
+     * is {@code null} (stopped/idle), the mouth defaults to facing right.
+     *
+     * @param g         target graphics context
+     * @param cx        pixel x-center of Pac-Man
+     * @param cy        pixel y-center of Pac-Man
+     * @param size      diameter of the circle in pixels
+     * @param color     fill color (yellow in Stage 1, red in Stage 2+)
+     * @param animFrame mouth animation frame (0-3); 0 = wide open, 3 = closed
+     * @param facing    current movement direction (null = idle, mouth faces right)
+     */
+    public void drawPacMan(Graphics2D g, double cx, double cy, int size, Color color,
+                           int animFrame, Direction facing) {
+        g.setColor(color);
+        int r = size / 2;
+        int x = (int)(cx - r);
+        int y = (int)(cy - r);
+
+        // Mouth opening per frame: wide open → closing → nearly closed → closed
+        double[] mouthAngles = {50.0, 30.0, 10.0, 0.0};
+        double mouthAngle = mouthAngles[animFrame % 4];
+
+        if (mouthAngle <= 0.0) {
+            // Fully closed: draw a solid circle
+            g.fillOval(x, y, size, size);
+            return;
+        }
+
+        // Mouth center angle in Java coordinates (0° = right, 90° = up, etc.)
+        double mouthCenter;
+        if (facing == null) {
+            mouthCenter = 0; // idle: face right
+        } else {
+            switch (facing) {
+                case RIGHT: mouthCenter = 0;   break;
+                case UP:    mouthCenter = 90;  break;
+                case LEFT:  mouthCenter = 180; break;
+                case DOWN:  mouthCenter = 270; break;
+                default:    mouthCenter = 0;
+            }
+        }
+
+        // The body is a pie arc starting just after the mouth gap and sweeping
+        // counterclockwise around the remainder.
+        double halfMouth = mouthAngle / 2.0;
+        int startAngle = (int)(mouthCenter + halfMouth);
+        int extent = (int)(360.0 - mouthAngle);
+        g.fillArc(x, y, size, size, startAngle, extent);
     }
 }

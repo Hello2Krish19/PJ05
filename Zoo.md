@@ -1,4 +1,4 @@
-# Zoo.md — Phase 2 complete (commits 1a–2d done)
+# Zoo.md — Phase 3 in progress (commits 1a–3d done)
 
 ## What exists
 
@@ -8,13 +8,20 @@
 | `src/ui/GameFrame.java` | 800×700, non-resizable, `#0a0a1a`, EXIT_ON_CLOSE; adds `GamePanel` |
 | `src/ui/GamePanel.java` | All UI: timer, key listener, paint switch; maze origin constants |
 | `src/ui/FontLoader.java` | `title()` 32pt / `hud()` 16pt / `objective()` 12pt, all bold; resolves PressStart2P TTF (resource or `.`/`..`/`fonts/` file), else MONOSPACED fallback |
-| `src/ui/SpriteRenderer.java` | Stateless drawing: `drawMaze(g2, maze, ox, oy)`, `drawHud(g2, hud)`, `drawObjective(g2, text, mazeRightX, belowMazeY)`, `drawDebugPacman(g2, col, row, ox, oy)` |
+| `src/ui/SpriteRenderer.java` | Stateless drawing: `drawMaze(g2, maze, ox, oy)`, `drawPellets(g2, maze, ox, oy)`, `drawHud(g2, hud)`, `drawObjective(g2, text, mazeRightX, belowMazeY)`, `drawPacMan(g2, cx, cy, size, color, animFrame, facing)`, `drawGhosts(g2, ghosts, ox, oy, elapsed)` |
+| `src/game/pacman/PacMan.java` | Pac-Man entity (commit 3a): `tileCol/tileRow`, `progress` (sub-tile 0–1), `facing`, `desired`, `speedTiles=3.0`, `animFrame`, `color`; `pixelX(ox)`/`pixelY(oy)` for rendering |
+| `src/game/ghosts/Ghost.java` | Ghost entity (commit 3d): `id`, `tileCol/tileRow`, `progress`, `facing`, `speedTiles=2.5`, `color`, `small`, `alive`, `moving`, `Behavior behavior` (enum `HUNTER/AMBUSHER/PATROLLER`); `pixelX(ox)`/`pixelY(oy)` |
+| `src/game/ghosts/GhostManager.java` | Ghost list (commit 3d): `spawnStage1Ghosts()` (3 ghosts at (5,1)/(8,1)/(11,1)), `clear()`, `ghosts()`, `isAnyAlive()`, `aliveCount()`, `updateAll(dt, maze, pacCol, pacRow, pacFacing)` (stub — AI in 3f–3h). No ghost–ghost collision (spec §3.2). |
 | `src/game/GameState.java` | 9-value enum |
 | `src/game/Direction.java` | `UP/DOWN/LEFT/RIGHT` |
 | `src/game/Point.java` | Immutable `(col, row)` tile coordinate; proper `equals`/`hashCode`/`toString` |
-| `src/game/Maze.java` | Tile-grid model; `WALL=0`/`FLOOR=1`/`TILE=26` constants; Stage 1 layout (17×13, 99 floor tiles); accessors `cols()`, `rows()`, `isWall`, `isFloor`, `inBounds`, `tile`, `floorTiles()`, `floorCount()`, `canMove`, `randomFloorTile(Random)`, `pixelWidth()`, `pixelHeight()`, `reset()` |
+| `src/game/Maze.java` | Tile-grid model; `WALL=0`/`FLOOR=1`/`TILE=26` constants; Stage 1 layout (17×13, 99 floor tiles); pellet overlay `boolean[][]` (one per floor tile); accessors `cols()`, `rows()`, `isWall`, `isFloor`, `inBounds`, `tile`, `floorTiles()`, `floorCount()`, `canMove`, `randomFloorTile(Random)`, `pixelWidth()`, `pixelHeight()`, `hasPellet(c,r)`, `totalPelletCount()`, `pelletCount()`, `removePellet(c,r)`, `reset()` (restores pellets) |
 | `src/game/HudModel.java` | Pure data: `int pellets`, `int fear`, `int guilt`, `String objective`, `boolean showGuilt`; `reset()` zeroes all fields |
-| `src/game/GameLogic.java` | Pure (no Swing): `state`, `elapsed`, `lastDirection`, `maze`, `hud`, debug-pacman fields; `tick(dt)`, `handleStart()`, `handleDirection(d)`, `handleRestart()`, `maze()`, `hud()`, `pacCol()`, `pacRow()`, `setState(s)` |
+| `src/game/GameLogic.java` | Pure (no Swing): `state`, `elapsed`, `lastDirection`, `maze`, `hud`, `pacMan`, `ghosts`; `tick(dt)` (calls `tickPacMan` + `tickPellets` + `ghosts.updateAll` for STAGE1), `handleStart()`, `handleDirection(d)`, `handleRestart()`, `maze()`, `hud()`, `pacMan()`, `ghosts()`, `setState(s)` |
+| `src/tests/PacManMoveTest.java` | Headless movement verification (commit 3a): 13 tests for spawn, move, wall-block, reversal, cornering |
+| `src/tests/VerticalMoveTest.java` | Regression test for vertical cornering fix: 8 tests (W/S from spawn blocked, approach col 7/11 + buffer UP, reverse DOWN, corridor travel) |
+| `src/tests/PelletTest.java` | Headless pellet verification (commit 3c): 25 tests for placement, collection, counter, STAGE1→STAGE2 transition, maze reset, full restart |
+| `src/tests/GhostTest.java` | Headless ghost verification (commit 3d): 27 tests for spawn count/positions/behaviors/colors/speed, alive state, pixel position, restart reset |
 
 ## Key implementation decisions (read before continuing)
 
@@ -25,7 +32,7 @@
 
 **Key handling in `GamePanel.handleKey`:** `VK_R` → always `handleRestart()`. On `TITLE`, any other key → `handleStart()`. Otherwise arrow/WASD → `toDirection()` → `handleDirection()`. `toDirection(int)` already maps all 8 keys.
 
-**`paintComponent` is a `switch (gameLogic.state())`:** `TITLE` → `drawTitle`, `STAGE1` → `drawMaze` + `drawHud` + `drawObjective` + `drawDebugPacman`, `DEATH` → `drawDeath`, `WIN` → `drawWin`, default → "State: <name>" placeholder. New states get their own `case` as content is added.
+**`paintComponent` is a `switch (gameLogic.state())`:** `TITLE` → `drawTitle`, `STAGE1` → `drawMaze` + `drawPellets` + `drawGhosts` + `drawHud` + `drawObjective` + `drawPacMan`, `DEATH` → `drawDeath`, `WIN` → `drawWin`, default → "State: <name>" placeholder. New states get their own `case` as content is added.
 
 **Maze origin (commit 2b):** `MAZE_ORIGIN_X = 179` (horizontally centered), `MAZE_ORIGIN_Y = 292` (lower half, 70px band below for objective line, upper third clear for monster). Computed as class constants in `GamePanel` from the fixed `17×Maze.TILE` / `13×Maze.TILE` dimensions.
 
@@ -34,19 +41,42 @@
 - Objective line: right-aligned beneath the maze, drawn via `SpriteRenderer.drawObjective(g2, text, mazeRightX, belowMazeY)`. `mazeRightX = MAZE_ORIGIN_X + MAZE_PX_W`, `belowMazeY = MAZE_ORIGIN_Y + MAZE_PX_H`; text sits at `belowMazeY + 20`.
 - On `handleStart()`, `hud.objective` is set to `"Collect all pellets"` (placeholder — will be set properly in commit 3i alongside full Stage 1 setup).
 
-**Debug Pac-Man placeholder (commit 2d):**
-- Fields in `GameLogic`: `int pacCol`, `int pacRow` (tile position, spawn at 8,11), `Direction pacFacing` (null until first input), `double moveAccum` (sub-tile accumulator), constant `DEBUG_PAC_SPEED = 4.0` tiles/sec.
-- `handleDirection(dir)` sets both `lastDirection` and `pacFacing` — the square moves in the most-recently-pressed direction (spec §8 "last pressed direction").
-- `tick(dt)` in STAGE1 calls `tickDebugPacman(dt)`: accumulates `speed*dt`, steps one tile per unit accumulated, checks `maze.canMove` before each step. If blocked, `moveAccum` resets to 0 and the square stops until a new direction is pressed.
-- `SpriteRenderer.drawDebugPacman(g2, col, row, ox, oy)` draws a solid yellow `fillRect` with 3px inset inside the tile.
-- **This placeholder is removed in commit 3a** when the real `PacMan` entity with smooth sub-tile motion replaces it.
-- Verified: LEFT from (8,11) walks to (1,11) — blocked at col-0 border wall. UP from (1,11) is immediately blocked (col 1 is not a gap column). RIGHT from (1,11) walks the full open row-11 corridor to (15,11) — blocked at col-16 border wall. R resets to TITLE at (8,11).
+**Pac-Man entity (commit 3a, replaces debug placeholder from 2d):**
+- `src/game/pacman/PacMan.java`: `tileCol/tileRow` (current tile anchor), `progress` (0.0–1.0 sub-tile fraction along `facing`), `facing` (null = stopped), `desired` (buffered player input), `speedTiles = 3.0` (spec §13.1), `animFrame`, `color = YELLOW`.
+- `pixelX(originX)` / `pixelY(originY)` compute the pixel center by offsetting the tile center by `progress * TILE` in the facing direction.
+- Movement in `GameLogic.tickPacMan(dt)`:
+  1. **Reversal**: if `desired` is opposite `facing`, remap the tile anchor to the tile being approached, flip progress to `1.0 - progress`, set `facing = desired`. Position is continuous (no teleport).
+  2. **Cornering**: at tile center (`progress < 0.1`), if `desired` is set and open, switch `facing` to `desired`.
+  3. **Start**: if `facing == null` and `desired` is open, begin moving.
+  4. **Advance**: `newProgress = progress + speed * dt`. While `newProgress >= 1.0`, snap to next tile. If next tile is wall, stop at tile center (`progress = 0`, `facing = null`).
+  5. **In-loop cornering (bug fix):** When the while-loop snaps Pac-Man to a new tile center, it immediately checks if `desired` is a valid perpendicular direction from that tile and switches `facing` if so. This fixes the issue where W/S were unresponsive at intersections because the top-of-tick cornering check (using `isAtTileCenter()` with a tight tolerance) could miss the tile boundary due to variable `dt`.
+- **Cornering tolerance:** `isAtTileCenter()` uses `progress < 0.1` (not 0.001) to accommodate variable frame delta-time.
+- `handleDirection(dir)`: sets `lastDirection` and `pacMan.desired`. If Pac-Man is stopped and the direction is open, immediately sets `facing`.
+- `SpriteRenderer.drawPacMan(g2, cx, cy, size, color, animFrame, facing)` (commit 3b): pie-wedge mouth that oscillates over 4 frames. `animFrame` 0 = wide open (50°), 1 = 30°, 2 = 10°, 3 = closed (solid circle). Mouth direction follows `facing`; when `facing` is `null` the mouth faces right (idle).
+- Verified: 13/13 headless tests pass (`tests/PacManMoveTest.java`) — spawn, move, wall-block, reversal, cornering, stop-at-wall.
+- Verified: 8/8 vertical movement tests pass (`tests/VerticalMoveTest.java`) — W/S blocked at spawn, cornering at cols 7/11, DOWN reversal, corridor travel.
 
-**`GameLogic.maze` and `GameLogic.hud` are both created in `reset()`** — a fresh instance per run. The `Maze` tile grid is immutable after construction; `Maze.reset()` is currently a no-op (pellet overlay reset arrives in 3c). `HudModel.reset()` zeroes all fields including `showGuilt`.
+**`GameLogic.maze` and `GameLogic.hud` are both created in `reset()`** — a fresh instance per run. The `Maze` tile grid is immutable after construction; `Maze.reset()` restores the pellet overlay (commit 3c). `HudModel.reset()` zeroes all fields including `showGuilt`.
 
 **`GameLogic.elapsed` only resets on `reset()` (R key / init) — not on TITLE→STAGE1.** So `elapsed` at STAGE1 start = time spent on title. If later commits use `elapsed` for gameplay timers, use a per-phase timer (the plan's `dt`-accumulated fields) rather than `elapsed` directly. `elapsed` is fine for pure animation (blinking) since it's periodic.
 
 **Win screen currently hardcodes "Guilt: 500"** — replace with the real `gameLogic.hud().guilt` value in Phase 5.
+
+**Pellet collection (commit 3c):**
+- `Maze` holds a `boolean[][] pellet` overlay, initialized to `true` on every floor tile at construction.
+- `Maze.totalPelletCount()` = 99 for Stage 1; `Maze.pelletCount()` = remaining (decrements on collection).
+- `Maze.removePellet(c, r)` clears the flag and decrements the remaining count.
+- `Maze.reset()` restores all floor tiles to `pellet=true` and `remainingPellets = totalPellets`.
+- `GameLogic.tickPellets()` runs **after** `tickPacMan(dt)` each STAGE1 tick: if Pac-Man is at a tile center (`progress < 0.1`) and the tile has a pellet, it's collected (`hud.pellets++`, `maze.removePellet`). If `maze.pelletCount() == 0` after collection, `state` transitions to `STAGE2` (stub; real handoff in Phase 4).
+- `SpriteRenderer.drawPellets(g, maze, ox, oy)` draws each remaining pellet as a 6px-diameter warm-white circle (`#ffffcc`) centered on its tile. Called from `GamePanel.paintComponent` in the STAGE1 case, between `drawMaze` and `drawHud`.
+- Verified: 25/25 headless tests pass (`tests/PelletTest.java`) — placement, collection, counter, transition, reset, restart.
+
+**Ghost entities (commit 3d):**
+- `src/game/ghosts/Ghost.java`: same tile-grid movement model as `PacMan` (`tileCol/tileRow`, `progress`, `facing`, `speedTiles=2.5`), plus `id`, `color`, `small`, `alive`, `moving`, `Behavior` enum. Ghosts are **static placeholders** in commit 3d — `updateAll` is a no-op for movement; AI arrives in 3f–3h.
+- `src/game/ghosts/GhostManager.java`: owns the `List<Ghost>`, `spawnStage1Ghosts()` places 1 Hunter (red, (5,1)), 1 Ambusher (pink, (8,1)), 1 Patroller (cyan, (11,1)) — upper-center row 1, 3 tiles apart (spec §12.1). No ghost–ghost collision is ever tested (spec §3.2 / §18).
+- `SpriteRenderer.drawGhosts(g, ghosts, ox, oy, elapsed)`: each alive ghost drawn as a dome body + 3-bump wavy skirt + white eyes with black pupils; bobbing via `phase = (int)(elapsed*6 + ghost.id()) % 2` (2px offset on odd frames, spec §7.4). Small ghosts render at `tile-10` px, normal at `tile-4`.
+- `GameLogic`: `ghosts` field created in `reset()` via `new GhostManager()` + `spawnStage1Ghosts()`; `tick` calls `ghosts.updateAll(...)` for STAGE1; `ghosts()` accessor for rendering.
+- Verified: 27/27 headless tests pass (`tests/GhostTest.java`) — spawn count/positions/behaviors/colors/speed, alive state, pixel position, restart reset.
 
 **`FontLoader` variants derive from a cached static base on each call** (not themselves cached); `registerFont` only for loaded TTFs, never the fallback.
 
@@ -77,38 +107,38 @@
 
 ## Conventions to keep
 
-- Packages: `ui.*` for Swing, `game.*` for pure logic. No Swing imports in `game/`.
-- Compile check: `javac Main.java ui/*.java game/*.java` from `src/` (tests excluded — they need the JUnit jar).
+- Packages: `ui.*` for Swing, `game.*` for pure logic. No Swing imports in `game/` **except `java.awt.Color` for entity render colors** (PacMan/Ghost colors are data, not UI logic — consistent since commit 3a).
+- Compile check: `javac Main.java ui/*.java game/*.java game/pacman/*.java game/ghosts/*.java` from `src/` (tests excluded — they need the JUnit jar).
 - `TILE = 26`, grid `17×13` — defined in `Maze.TILE` (static constant). `GamePanel` derives pixel dimensions from it.
 - **Stale bytecode:** if behavior doesn't match edits, `find . -name "*.class" -delete` before recompiling.
 
-## Next up: Phase 3 — Stage 1 (commits 3a–3i)
+## Done
 
-### Commit 3a — PacMan entity + smooth movement
-- Create `src/game/pacman/PacMan.java`: `int tileCol`, `int tileRow` (current tile), `double fracX`, `double fracY` (sub-tile offset 0.0–1.0), `Direction facing`, `double speedTiles = 3.0` (spec §13.1), `int animFrame`, `Color color = YELLOW`.
-- **Remove** the debug-pacman fields from `GameLogic` and `drawDebugPacman` from `SpriteRenderer` / `GamePanel`.
-- Movement in `GameLogic.tick` for STAGE1: advance along `facing` by `speed*dt` in tile-fraction units; when the accumulated fraction reaches 1.0, snap to the next tile (check `maze.canMove` first — if blocked, hold at 0.0 fraction).
-- Cornering feel (spec §8): if `pacFacing != null` and Pac-Man is centered (fracX==fracY==0) and `maze.canMove(tile, pacFacing)` is true, switch to `pacFacing`. Otherwise keep moving in `facing`.
-- Add `SpriteRenderer.drawPacMan(g2, pixelX, pixelY, size)` — solid yellow circle for now (mouth animation in 3b).
-- In `GamePanel` case STAGE1: compute pixel position from `pacMan` tile + fraction, call `drawPacMan`.
-- **Verify**: yellow circle glides smoothly at 3 tiles/sec, turns at tile centers, stops at walls.
+### Commit 3d — Ghost entity + rendering + bobbing ✅
+- `src/game/ghosts/Ghost.java`: tile-grid entity with `id`, `Behavior` enum (`HUNTER`/`AMBUSHER`/`PATROLLER`), `small`/`alive`/`moving` flags, `speedTiles=2.5`; same `pixelX`/`pixelY` model as PacMan.
+- `src/game/ghosts/GhostManager.java`: `spawnStage1Ghosts()` (red (5,1), pink (8,1), cyan (11,1)), `updateAll` stub, `isAnyAlive`, `aliveCount`. No ghost–ghost collision (spec §3.2).
+- `SpriteRenderer.drawGhosts`: dome + 3-bump skirt + eyes; bobbing at 6 fps offset per ghost id (spec §7.4).
+- `GameLogic`: `ghosts` field + `ghosts()` accessor; `tick` calls `ghosts.updateAll` in STAGE1.
+- `GamePanel`: `drawGhosts` called in STAGE1 case after `drawPellets`, before `drawHud`.
+- Verified: 27/27 headless tests pass (`tests/GhostTest.java`).
 
-### Commit 3b — Pac-Man mouth animation
-- In `SpriteRenderer.drawPacMan`, replace the solid circle with a wedge (arc) whose open-angle oscillates over ~4 frames using `animFrame = (int)(elapsed*8)%4`, rotated to `facing` (spec §3.2, §7.4).
-- **Verify**: mouth opens/closes while moving.
+### Commit 3c — Pellets: placement, collection, counter ✅
+- `Maze`: added `boolean[][] pellet` overlay (one per floor tile), `totalPelletCount()`, `pelletCount()`, `hasPellet(c,r)`, `removePellet(c,r)`; `reset()` now restores all pellets.
+- `GameLogic.tickPellets()`: after `tickPacMan`, checks if Pac-Man is at a tile center on a pellet tile → collects it, `hud.pellets++`; if `pelletCount() == 0` → `state = STAGE2` (stub).
+- `SpriteRenderer.drawPellets(g, maze, ox, oy)`: 6px warm-white dots centered on each remaining pellet tile.
+- `GamePanel`: `drawPellets` called in STAGE1 case between `drawMaze` and `drawHud`.
+- Verified: 25/25 headless tests pass (`tests/PelletTest.java`).
 
-### Commit 3c — Pellets: placement, collection, counter
-- Add to `Maze` a parallel `boolean[][] pellet` set true on floor tiles; expose `totalPelletCount`.
-- In `GameLogic.tick` for STAGE1: if Pac-Man is centered on a pellet tile → clear it, `hud.pellets++`.
-- Render pellets as small white/yellow dots (centered, ~3px radius) in `drawMaze`/new `drawPellets`.
-- `Maze.reset()` now also restores the pellet overlay.
-- **Verify**: `Pellets:` counter rises as dots vanish; eating all triggers the STAGE1→STAGE2 transition stub.
+### Commit 3b — Pac-Man mouth animation ✅
+- `SpriteRenderer.drawPacMan` now takes `animFrame` (0–3) and `facing` (nullable `Direction`).
+- Mouth open-angle: `{50°, 30°, 10°, 0°}` per frame; `0°` draws a solid circle (fully closed).
+- `facing` null → mouth faces right (idle). Otherwise mouth points in the `facing` direction.
+- `GamePanel` passes `pm.animFrame()` and `pm.facing()` to the renderer.
+- `animFrame` is already computed in `GameLogic.tickPacMan`: `(int)(elapsed * 8) % 4` — 8 fps cycle.
+- All 13 existing headless tests still pass.
 
-### Commit 3d — Ghost entity + rendering + bobbing
-- Create `src/game/ghosts/Ghost.java`: `int tileCol`, `int tileRow`, `double fracX`, `double fracY`, `double speedTiles`, `Color color`, `boolean small`, `Behavior behavior` (enum `HUNTER, AMBUSHER, PATROLLER`), `boolean alive`, `boolean moving`.
-- Create `src/game/ghosts/GhostManager.java`: list of ghosts, `updateAll`, `isAnyAlive`. No ghost–ghost collision (spec §3.2).
-- In `SpriteRenderer.drawGhost`: classic dome + wavy skirt; animate by `phase = (int)(elapsed*6 + id)%2`.
-- **Verify**: 3 ghosts render and bob.
+
+## Next up: Phase 3 — Stage 1 (commits 3e–3i)
 
 ### Commit 3e — BFS pathfinding helper
 - Add `Maze.pathNextStep(Point from, Point to)` returning the first tile of a shortest path over floor tiles (BFS, 4-neighbors, spec §3.3). Returns null when unreachable.

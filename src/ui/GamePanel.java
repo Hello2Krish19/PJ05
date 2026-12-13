@@ -4,6 +4,7 @@ import game.Direction;
 import game.GameLogic;
 import game.GameState;
 import game.Maze;
+import game.pacman.PacMan;
 
 import javax.swing.JPanel;
 import javax.swing.Timer;
@@ -114,13 +115,21 @@ public class GamePanel extends JPanel {
             case STAGE1:
                 // Commit 2b: render the maze, centered and low (spec §7.3).
                 renderer.drawMaze(g2, gameLogic.maze(), MAZE_ORIGIN_X, MAZE_ORIGIN_Y);
+                // Commit 3c: render pellets (spec §3.2).
+                renderer.drawPellets(g2, gameLogic.maze(), MAZE_ORIGIN_X, MAZE_ORIGIN_Y);
+                // Commit 3d: render ghosts with bobbing (spec §3.2 / §7.4).
+                renderer.drawGhosts(g2, gameLogic.ghosts().ghosts(),
+                        MAZE_ORIGIN_X, MAZE_ORIGIN_Y, gameLogic.elapsed());
                 // Commit 2c: HUD upper-left, objective right-aligned beneath maze (spec §6.3).
                 renderer.drawHud(g2, gameLogic.hud());
                 renderer.drawObjective(g2, gameLogic.hud().objective,
                         MAZE_ORIGIN_X + MAZE_PX_W, MAZE_ORIGIN_Y + MAZE_PX_H);
-                // Commit 2d: debug yellow square (replaced by real Pac-Man in 3a).
-                renderer.drawDebugPacman(g2, gameLogic.pacCol(), gameLogic.pacRow(),
-                        MAZE_ORIGIN_X, MAZE_ORIGIN_Y);
+                // Commit 3b: smooth Pac-Man with animated mouth (spec §3.2 / §7.4).
+                PacMan pm = gameLogic.pacMan();
+                double px = pm.pixelX(MAZE_ORIGIN_X);
+                double py = pm.pixelY(MAZE_ORIGIN_Y);
+                renderer.drawPacMan(g2, px, py, Maze.TILE - 4, pm.color(),
+                        pm.animFrame(), pm.facing());
                 break;
             case DEATH:
                 drawDeath(g2);

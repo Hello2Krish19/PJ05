@@ -63,6 +63,11 @@ public class Maze {
     private final int rows;
     private final List<Point> floorTilesList; // unmodifiable list of all floor tiles
 
+    // ── Pellet overlay (commit 3c, spec §3.2) ─────────────────────
+    private final boolean[][] pellet;
+    private final int totalPellets;
+    private int remainingPellets;
+
     // ─── Constructors ─────────────────────────────────────────────
 
     /**
@@ -97,8 +102,21 @@ public class Maze {
             }
         }
         // Floor tile set never changes after construction.
-        // (Pellet state will be a separate overlay added in commit 3c.)
         this.floorTilesList = Collections.unmodifiableList(floors);
+
+        // Pellet overlay: one pellet per floor tile (commit 3c, spec §3.2).
+        this.pellet = new boolean[rows][cols];
+        int count = 0;
+        for (int r = 0; r < rows; r++) {
+            for (int c = 0; c < cols; c++) {
+                if (tiles[r][c] == FLOOR) {
+                    pellet[r][c] = true;
+                    count++;
+                }
+            }
+        }
+        this.totalPellets = count;
+        this.remainingPellets = count;
     }
 
     /** Default constructor: loads the Stage 1 map. */
@@ -167,6 +185,27 @@ public class Maze {
         return floorTilesList.get(rng.nextInt(floorTilesList.size()));
     }
 
+    // ─── Pellet accessors (commit 3c) ─────────────────────────────
+
+    /** Whether a pellet currently exists at (col, row). */
+    public boolean hasPellet(int c, int r) {
+        return inBounds(c, r) && pellet[r][c];
+    }
+
+    /** Total number of pellets placed at maze construction. */
+    public int totalPelletCount() { return totalPellets; }
+
+    /** Number of pellets not yet collected. */
+    public int pelletCount() { return remainingPellets; }
+
+    /** Remove the pellet at (col, row), if present. */
+    public void removePellet(int c, int r) {
+        if (inBounds(c, r) && pellet[r][c]) {
+            pellet[r][c] = false;
+            remainingPellets--;
+        }
+    }
+
     // ─── Pixel dimensions ─────────────────────────────────────────
 
     /** Total pixel width of the rendered maze. */
@@ -179,11 +218,15 @@ public class Maze {
 
     /**
      * Reset the maze to its initial state.
-     * Currently a no-op (the tile grid is immutable).
-     * In commit 3c this will also restore the pellet overlay.
+     * Restores the pellet overlay (commit 3c, spec §18 restart behavior).
      */
     public void reset() {
-        // Pellet restoration will be implemented in commit 3c.
+        for (int r = 0; r < rows; r++) {
+            for (int c = 0; c < cols; c++) {
+                pellet[r][c] = (tiles[r][c] == FLOOR);
+            }
+        }
+        remainingPellets = totalPellets;
     }
 
     // ─── Verification main (Plan.md commit 2a) ────────────────────
