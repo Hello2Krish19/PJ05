@@ -1,4 +1,4 @@
-# Zoo.md — Phase 3 complete (commits 1a–3j done)
+# Zoo.md — Phase 4 in progress (commits 1a–4c done; 4d next)
 
 ## What exists
 
@@ -10,14 +10,14 @@
 | `src/ui/FontLoader.java` | `title()` 32pt / `hud()` 16pt / `objective()` 12pt, all bold; resolves PressStart2P TTF (resource or `.`/`..`/`fonts/` file), else MONOSPACED fallback |
 | `src/ui/SpriteRenderer.java` | Stateless drawing: `drawMaze(g2, maze, ox, oy)`, `drawPellets(g2, maze, ox, oy)`, `drawHud(g2, hud)`, `drawObjective(g2, text, mazeRightX, belowMazeY)`, `drawPacMan(g2, cx, cy, size, color, animFrame, facing)`, `drawGhosts(g2, ghosts, ox, oy, elapsed)` |
 | `src/game/pacman/PacMan.java` | Pac-Man entity (commit 3a): `tileCol/tileRow`, `progress` (sub-tile 0–1), `facing`, `desired`, `speedTiles=3.0`, `baseSpeedTiles` (commit 3j), `animFrame`, `color`; `setSpeedTiles` re-tunes the base, `setEffectiveSpeed` is the per-tick proximity-modulated value (commit 3j); `pixelX(ox)`/`pixelY(oy)` for rendering |
-| `src/game/ghosts/Ghost.java` | Ghost entity (commit 3d): `id`, `tileCol/tileRow`, `progress`, `facing`, `speedTiles=2.5`, `baseSpeedTiles` (commit 3j), `color`, `small`, `alive`, `moving`, `Behavior behavior` (enum `HUNTER/AMBUSHER/PATROLLER`); `setSpeedTiles` re-tunes the base (Stage 2 kill-scaling), `setEffectiveSpeed` is the per-tick proximity-modulated value (commit 3j); `pixelX(ox)`/`pixelY(oy)` |
-| `src/game/ghosts/GhostManager.java` | Ghost list: `AMBUSHER_LOOKAHEAD = 3` (commit 3g), `spawnStage1Ghosts()` (3 ghosts at (5,1)/(8,1)/(11,1)), `spawn(id,col,row,color,behavior,speed)` (commit 3f), `clear()`, `ghosts()`, `isAnyAlive()`, `aliveCount()`, `indexOfBehavior(b)` (commit 3f), `updateAll(dt, maze, pacCol, pacRow, pacFacing)` — HUNTER AI (commit 3f), AMBUSHER AI (commit 3g), PATROLLER AI (commit 3h); 7-arg overload `updateAll(..., pacPx, pacPy)` applies proximity slowdown each tick (commit 3j). `SLOW_FLOOR = 0.3` and public static `proximitySpeed(base, pacPx, pacPy, g)` (commit 3j, spec §13.3). `predictPacManTile(maze, pac, pacFacing)` public static helper (commit 3g). No ghost–ghost collision (spec §3.2). |
+| `src/game/ghosts/Ghost.java` | Ghost entity (commit 3d): `id`, `tileCol/tileRow`, `progress`, `facing`, `speedTiles=2.5`, `baseSpeedTiles` (commit 3j), `color`, `small`, `alive`, `moving`, `fleeing` (Stage 2, spec §4.4.2 — when true, dispatch routes through flee AI), `Behavior behavior` (enum `HUNTER/AMBUSHER/PATROLLER`); `setSpeedTiles` re-tunes the base (Stage 2 kill-scaling), `setEffectiveSpeed` is the per-tick proximity-modulated value (commit 3j); `pixelX(ox)`/`pixelY(oy)` |
+| `src/game/ghosts/GhostManager.java` | Ghost list: `AMBUSHER_LOOKAHEAD = 3` (commit 3g), `spawnStage1Ghosts()` (3 ghosts at (5,1)/(8,1)/(11,1)), `spawnStage2Ghosts(maze)` (commit 4b: 9 ghosts, 3 adjacent groups on row 1 — orange HUNTER (3,1)(4,1)(5,1)ˢ, magenta AMBUSHER (7,1)(8,1)(9,1)ˢ, lime PATROLLER (11,1)(12,1)(13,1)ˢ; ˢ = small, spec §4.3; base 1.5 tiles/s spec §13.1; all `moving=false` for Idle Phase spec §4.4.1), `spawn(id,col,row,color,behavior,speed)` (commit 3f), `clear()`, `ghosts()`, `isAnyAlive()`, `aliveCount()`, `indexOfBehavior(b)` (commit 3f), `updateAll(dt, maze, pacCol, pacRow, pacFacing)` — HUNTER AI (commit 3f), AMBUSHER AI (commit 3g), PATROLLER AI (commit 3h); 7-arg overload `updateAll(..., pacPx, pacPy)` applies proximity slowdown each tick (commit 3j) and — when any ghost has `fleeing=true` — runs the FLEE AI (spec §4.4.2, Stage 2): each fleeing ghost paths toward the tile farthest from Pac-Man (BFS, recomputed once per tick, shared by all fleeing ghosts). `SLOW_FLOOR = 0.3` and public static `proximitySpeed(base, pacPx, pacPy, g)` (commit 3j, spec §13.3). `predictPacManTile(maze, pac, pacFacing)` public static helper (commit 3g). Public static helpers `bfsDistFrom(maze, from)` (BFS distance grid) and `farthestFloorTile(maze, pac, dist)` (max-distance floor tile). No ghost–ghost collision (spec §3.2). |
 | `src/game/GameState.java` | 9-value enum |
 | `src/game/Direction.java` | `UP/DOWN/LEFT/RIGHT` |
 | `src/game/Point.java` | Immutable `(col, row)` tile coordinate; proper `equals`/`hashCode`/`toString` |
 | `src/game/Maze.java` | Tile-grid model; `WALL=0`/`FLOOR=1`/`TILE=26` constants; Stage 1 layout (17×13, 99 floor tiles); pellet overlay `boolean[][]` (one per floor tile); accessors `cols()`, `rows()`, `isWall`, `isFloor`, `inBounds`, `tile`, `floorTiles()`, `floorCount()`, `canMove`, `randomFloorTile(Random)`, `pathNextStep(from, to)` (commit 3e BFS), `pixelWidth()`, `pixelHeight()`, `hasPellet(c,r)`, `totalPelletCount()`, `pelletCount()`, `removePellet(c,r)`, `reset()` (restores pellets) |
 | `src/game/HudModel.java` | Pure data: `int pellets`, `int fear`, `int guilt`, `String objective`, `boolean showGuilt`; `reset()` zeroes all fields |
-| `src/game/GameLogic.java` | Pure (no Swing): `state`, `elapsed`, `lastDirection`, `maze`, `hud`, `pacMan`, `ghosts`, `fearValue` (commit 3i, unbounded above per commit 3j), `PAC_BOOST = 1.0` (commit 3j); `tick(dt)` (STAGE1 → `tickStage1`: `applyProximitySpeeds` + `tickPacMan` + 7-arg `ghosts.updateAll` + `tickFear` + `checkGhostCollision`→DEATH + `tickPellets`), `applyProximitySpeeds()` / `nearestGhostDist()` (commit 3j, spec §13.3), `handleStart()`, `handleDirection(d)`, `handleRestart()`, `maze()`, `hud()`, `pacMan()`, `ghosts()`, `setState(s)` |
+| `src/game/GameLogic.java` | Pure (no Swing): `state`, `elapsed`, `lastDirection`, `maze`, `hud`, `pacMan`, `ghosts`, `fearValue` (commit 3i, unbounded above per commit 3j), `PAC_FAR_FACTOR = 0.5` + `PAC_NEAR_FACTOR = 3.0` (commit 3j, §13.3 revised), `STAGE2_GHOST_BASE = 1.5`, `STAGE2_SPEED_INCREMENT = 0.36`, `TOTAL_STAGE2_GHOSTS = 9`, `deathPositions` (List<Point>, commit 4c), `totalFearAtStageStart` (commit 4c), `stage2Kills` (commit 4c); `tick(dt)` (STAGE1 → `tickStage1`: `applyProximitySpeeds` + `tickPacMan` + 7-arg `ghosts.updateAll` + `tickFear` + `checkGhostCollision`→DEATH + `tickPellets`; STAGE2 → `tickStage2` commit 4c: `applyProximitySpeeds` + `tickPacMan` + `ghosts.updateAll` + `checkStage2Kills` — idle-phase ghosts skip via `moving=false`, active-phase ghosts flee Pac-Man (spec §4.4.2), overlapping ghosts are killed not Pac-Man (spec §4.6)), `startStage2()` (commit 4a/4b/4c: red + 4.5 base + respawn + `spawnStage2Ghosts` + set `fleeing=true` on all spawned ghosts (spec §4.4.2) + capture `totalFearAtStageStart` + clear `deathPositions` + objective "Make them pay."), `killGhost(g)` (commit 4c: record position, mark dead, activate survivors on first kill, scale speed per §13.2, drop fear per §14.2), `applyProximitySpeeds()` / `nearestGhostDist()` (commit 3j, spec §13.3), `handleStart()`, `handleDirection(d)`, `handleRestart()`, `maze()`, `hud()`, `pacMan()`, `ghosts()`, `deathPositions()`, `stage2Kills()`, `setState(s)` |
 | `src/tests/PacManMoveTest.java` | Headless movement verification (commit 3a): 13 tests for spawn, move, wall-block, reversal, cornering |
 | `src/tests/VerticalMoveTest.java` | Regression test for vertical cornering fix: 8 tests (W/S from spawn blocked, approach col 7/11 + buffer UP, reverse DOWN, corridor travel) |
 | `src/tests/PelletTest.java` | Headless pellet verification (commit 3c): 25 tests for placement, collection, counter, STAGE1→STAGE2 transition, maze reset, full restart. `testPelletCounter`/`testRestartResetsPellets` clear ghosts after start (commit 3j) — the proximity boost would break the exact 1-tile-per-`tick(1/3 s)` timing |
@@ -26,6 +26,7 @@
 | `src/tests/HunterTest.java` | Headless Hunter AI verification (commit 3f): 21 tests for first-step legality, optimal convergence vs BFS on 7 spawn/target pairs, dead-end recovery, tracking a moving Pac-Man, hold-on-target, non-Hunter isolation, wall-spawn rejection. Updated in 3g to expect the Ambusher to move; updated again in 3h to expect the Patroller to move (all three ghosts now active). |
 | `src/tests/AmbusherTest.java` | Headless Ambusher AI verification (commit 3g): 30 tests for prediction projection (full + clamped at walls, never on a wall tile), stopped-Pac-Man fallback, first-step legality, prediction-not-current discriminating case, optimal convergence vs BFS on 6 spawn/pac pairs, tracking a moving Pac-Man to its final predicted tile, hold-on-prediction, three-ghosts-active isolation (updated in 3h to expect the Patroller to move) |
 | `src/tests/PatrollerTest.java` | Headless Patroller AI verification (commit 3h): 13 tests for spawn-start, first-step legality (lateral at walled row 1), no-reversal-when-alternatives-exist (deterministic forced case at (8,11)), reversal-in-dead-end (forced case at (1,1)), long-run wander stays on floor, all-three-ghosts-move isolation |
+| `src/tests/FleeTest.java` | Headless flee AI verification (spec §4.4.2): 16 tests — farthest-tile sanity (max distance, corner cases, wall-pac null), single ghost flees to farthest with no major retreat, all 9 Stage 2 ghosts flee after activation, flee target recomputes when Pac-Man moves, Stage 1 ghosts still chase (regression) |
 | `src/tests/Stage1Test.java` | Headless Stage 1 verification (commit 3i, extended by 3j): 34 checks for spawn separation, objective text, fear zero-with-no-ghosts, fear increase with ghosts present, fear unbounded (>100 after 25 s), collision death (same tile), no-collision (tiles apart), restart resets fear/state, death freezes fear+state, proximity speed formula (pure math), proximity speed in-game (one tick) |
 
 ## Key implementation decisions (read before continuing)
@@ -72,7 +73,7 @@
 - `Maze.totalPelletCount()` = 99 for Stage 1; `Maze.pelletCount()` = remaining (decrements on collection).
 - `Maze.removePellet(c, r)` clears the flag and decrements the remaining count.
 - `Maze.reset()` restores all floor tiles to `pellet=true` and `remainingPellets = totalPellets`.
-- `GameLogic.tickPellets()` runs **after** `tickPacMan(dt)` each STAGE1 tick: if Pac-Man is at a tile center (`progress < 0.1`) and the tile has a pellet, it's collected (`hud.pellets++`, `maze.removePellet`). If `maze.pelletCount() == 0` after collection, `state` transitions to `STAGE2` (stub; real handoff in Phase 4).
+- `GameLogic.tickPellets()` runs **after** `tickPacMan(dt)` each STAGE1 tick: if Pac-Man is at a tile center (`progress < 0.1`) and the tile has a pellet, it's collected (`hud.pellets++`, `maze.removePellet`). If `maze.pelletCount() == 0` after collection, `startStage2()` (commit 4a) hands off to Stage 2: Pac-Man turns red, `baseSpeedTiles = 4.5` (1.5× Stage 1, spec §4.2), resets to lower-center spawn, objective → "Make them pay." (spec §4.1).
 - `SpriteRenderer.drawPellets(g, maze, ox, oy)` draws each remaining pellet as a 6px-diameter warm-white circle (`#ffffcc`) centered on its tile. Called from `GamePanel.paintComponent` in the STAGE1 case, between `drawMaze` and `drawHud`.
 - Verified: 25/25 headless tests pass (`tests/PelletTest.java`) — placement, collection, counter, transition, reset, restart.
 
@@ -123,7 +124,7 @@
 - **All 182 headless tests pass** (22 Stage1 + 13 Patroller + 30 Ambusher + 21 Hunter + 27 Ghost + 25 Pellet + 23 Path + 13 PacManMove + 8 VerticalMove).
 
 **Proximity speed modulation + unbounded fear (commit 3j):**
-- **Speed model (spec §13.3, new):** per tick, `d` = Euclidean distance in tile units (pixel-center distance ÷ `Maze.TILE`, origin-0 pixels — translation-invariant). Pac-Man: `pacSpeed = pacBase × (1 + PAC_BOOST/(1+d))` with `PAC_BOOST = 1.0` → up to 2× base at d=0, base at large d. Each ghost: `ghostSpd = ghostBase × (SLOW_FLOOR + (1−SLOW_FLOOR)·d/(1+d))` with `SLOW_FLOOR = 0.3` → 30% of base at d=0, asymptotes to base. Both share the `1/(1+d)` proximity shape from the fear model.
+- **Speed model (spec §13.3, new):** per tick, `d` = Euclidean distance in tile units (pixel-center distance ÷ `Maze.TILE`, origin-0 pixels — translation-invariant). Pac-Man: `pacSpeed = pacBase × (PAC_FAR_FACTOR + (PAC_NEAR_FACTOR−PAC_FAR_FACTOR)/(1+d))` with `PAC_FAR_FACTOR = 0.5`, `PAC_NEAR_FACTOR = 3.0` → 0.5× base when ghosts far, 3× base at contact, plain base crossed at d = 4, full base when no ghost is alive (spec §13.3, revised). Each ghost: `ghostSpd = ghostBase × (SLOW_FLOOR + (1−SLOW_FLOOR)·d/(1+d))` with `SLOW_FLOOR = 0.3` → 30% of base at d=0, asymptotes to base. Both share the `1/(1+d)` proximity shape from the fear model.
 - **Base vs effective speed (key design decision):** `PacMan` and `Ghost` each gained a `baseSpeedTiles` field. `setSpeedTiles(s)` (existing API, used by Stage 2 kill-scaling per spec §13.2) sets **both** base and effective; new `setEffectiveSpeed(s)` sets only the effective value that the advance loops consume (`speedTiles() * dt`). `GameLogic.applyProximitySpeeds()` re-derives both effective speeds from live positions **every tick**, so modulation can never corrupt the base.
 - **Where it runs:** `GameLogic.tickStage1` calls `applyProximitySpeeds()` first, then passes Pac-Man's pixel position to the new 7-arg `GhostManager.updateAll(dt, maze, pacCol, pacRow, pacFacing, pacPx, pacPy)`, which sets each ghost's effective speed before dispatching its AI. A 5-arg compat overload (base speed only) keeps the AI unit tests (Hunter/Ambusher/Patroller) compiling unchanged — they assert tile counts, not timing.
 - **Unbounded fear (spec §14.1/§14.2):** the `if (fearValue > 100) fearValue = 100;` clamp in `tickFear` is removed (floor at 0 kept). Rationale (user-directed): Stage 2 has 9 ghosts (3 groups of 3) and fear should drop by `totalFear/9` per kill where `totalFear` = the unbounded fear carried into Stage 2, so all nine kills bring fear to exactly 0.
@@ -216,19 +217,90 @@
 - All 13 existing headless tests still pass.
 
 
-## Next up: Phase 4 — Stage 2 (commit 4a)
+## Done (Phase 4)
 
-### Commit 4a — Stage 2 entry: red + faster Pac-Man
-- `startStage2()`: on STAGE1 completion, Pac-Man `color = RED`, `speedTiles = 4.5`, reset Pac-Man to lower-center spawn.
-- Objective text → "Make them pay."
-- **Verify**: entering STAGE2 turns Pac-Man red and noticeably faster.
+### Commit 4a — Stage 2 entry: red + faster Pac-Man ✅
+- `GameLogic`: added `java.awt.Color` import; new `startStage2()` (private, called from `tickPellets` on completion):
+  - `state = STAGE2`
+  - `pacMan.setColor(Color.RED)` (spec §4.2)
+  - `pacMan.setSpeedTiles(4.5)` — 1.5× Stage 1 base (3.0); proximity modulation (§13.3) still applies on top each tick via `applyProximitySpeeds()`
+  - Pac-Man reset to `(SPAWN_COL, SPAWN_ROW)` with `progress=0`, `facing=null`, `desired=null`
+  - `hud.objective = "Make them pay."` (spec §4.1)
+- `tickPellets()`: the STAGE2 stub (`state = GameState.STAGE2`) is replaced with `startStage2()`.
+- No changes to `GhostManager`, `Maze`, or rendering — Stage 2 ghosts arrive in commit 4b.
+- Compiles clean (`javac` exit 0).
+
+### Commit 4b — Nine ghosts in three groups (idle) ✅
+- `GhostManager.spawnStage2Ghosts(Maze)`: clears existing ghosts, spawns 9 in row 1 (upper-center corridor):
+  - **Group A** (orange `#ff8800`, HUNTER): (3,1) normal, (4,1) normal, (5,1) **small**
+  - **Group B** (magenta `#ff00ff`, AMBUSHER): (7,1) normal, (8,1) normal, (9,1) **small**
+  - **Group C** (lime `#88ff00`, PATROLLER): (11,1) normal, (12,1) normal, (13,1) **small**
+  - Base speed 1.5 tiles/s (spec §13.1); third ghost in each group gets `setSmall(true)` (spec §4.3).
+  - All ghosts set `moving=false` (Idle Phase, spec §4.4.1) — they sit still until the first kill (commit 4c).
+- `GameLogic.startStage2()`: now calls `ghosts.spawnStage2Ghosts(maze)` after resetting Pac-Man.
+- `GameLogic.tick()`: new `STAGE2` branch → `tickStage2(dt)`:
+  - `applyProximitySpeeds()` + `tickPacMan(dt)` — Pac-Man moves (red, 4.5 base, §13.3 boost on top).
+  - Ghosts are skipped by `updateAll` because `moving=false` (Idle Phase).
+  - No fear tick (spec §14.2: fear only drops on kills in Stage 2).
+  - No collision check (spec §4.6: Pac-Man cannot die in Stage 2; contact kills the ghost — commit 4c).
+- `GamePanel.paintComponent`: new `STAGE2` case — maze + 9 ghosts (with bobbing) + HUD + objective + red Pac-Man; no pellets (all collected in Stage 1).
+- Compiles clean (`javac` exit 0).
+
+### Commit 4c — Contact kills ghost + activation + speed scaling + death record ✅
+- `GameLogic` new fields (commit 4c):
+  - `STAGE2_GHOST_BASE = 1.5`, `STAGE2_SPEED_INCREMENT = 0.36` (so 8 kills → 1.5+2.88 = 4.38 < 4.4 cap), `TOTAL_STAGE2_GHOSTS = 9`
+  - `List<Point> deathPositions` — ordered kill record (spec §4.4.4, §5.4.2)
+  - `double totalFearAtStageStart` — unbounded fear captured at Stage 2 entry (spec §14.2)
+  - `int stage2Kills` — current-run kill count
+- `reset()`: clears `deathPositions`, zeroes `totalFearAtStageStart` and `stage2Kills`.
+- `startStage2()`: after spawning ghosts, captures `totalFearAtStageStart = fearValue`, clears `deathPositions`, zeroes `stage2Kills`, sets `hud.showGuilt = false`.
+- `tickStage2(dt)` (rewritten from 4b stub):
+  1. `applyProximitySpeeds()` (spec §13.3)
+  2. `tickPacMan(dt)`
+  3. `ghosts.updateAll(...)` — idle-phase ghosts skip themselves via `moving=false`; active-phase ghosts flee Pac-Man (spec §4.4.2, revised — see "Spec change" section below; group AI applies to Stage 1 only)
+  4. `checkStage2Kills()` — AABB overlap (same box sizes as Stage 1: `TILE-4` / `TILE-10`); overlapping ghosts are killed, not Pac-Man (spec §4.6)
+- `killGhost(g)` (new):
+  1. Appends `g.tileCol(),g.tileRow()` to `deathPositions` (spec §4.4.4)
+  2. `g.setAlive(false)`
+  3. Increments `stage2Kills`
+  4. **First kill only**: sets `moving=true` on all survivors (Active Phase, spec §4.4.2)
+  5. **Every kill**: `newBase = min(1.5 + 0.36×kills, pacBase−0.1)` applied to all survivors via `setSpeedTiles` (spec §13.2 — base is scaled, §13.3 modulation still layers on top)
+  6. `fearValue −= totalFearAtStageStart / 9`, floored at 0, written to `hud.fear` (spec §14.2 — 9 kills bring fear to exactly 0)
+- New accessors: `deathPositions()` (unmodifiable view), `stage2Kills()`.
+- **All 194 headless tests pass** (34 Stage1 + 25 Pellet + 27 Ghost + 23 Path + 13 PacManMove + 8 VerticalMove + 21 Hunter + 30 Ambusher + 13 Patroller).
+
+### Debug workaround — N key skips to next state
+- `GameLogic.handleSkipNext()` (public): STAGE1→STAGE2 (via `startStage2()`), STAGE2→MONSTER_REVEAL (remaining alive ghosts' positions recorded into `deathPositions` + `setAlive(false)`, so the reveal has data), then MONSTER_REVEAL→SUB_PHASE_A→SUB_PHASE_B→SUB_PHASE_C→WIN. Other states: no-op.
+- `GamePanel.handleKey`: `VK_N` → `gameLogic.handleSkipNext()` + repaint (before the TITLE/arrow branch, after VK_R).
+- Also removed the stale "kills/scaling/fear drop in 4c" comment in `tick()`.
+- Compile clean; all 194 headless tests still pass. Remove or keep per preference once Phase 5 lands.
+
+### Spec change — Stage 2 ghosts flee Pac-Man (supersedes §4.4.2 "group AI")
+- **New rule (spec §4.4.2, updated):** after activation, all nine Stage 2 ghosts **run away** from Pac-Man — each heads to the tile farthest from him (BFS distance, recomputed once per tick). §3.3 group behaviors (hunt/ambush/patrol) apply only in Stage 1.
+- `Ghost`: `fleeing` flag (default false). `GhostManager`: 7-arg `updateAll` computes `bfsDistFrom(maze, pac)` + `farthestFloorTile(...)` once per tick when any ghost flees; `dispatch` routes `fleeing` ghosts to `tickFlee` (paths toward the farthest tile via `pathNextStep`, same advance loop as Hunter). New public static helpers `bfsDistFrom`, `farthestFloorTile` (testable). 5-arg test overload passes `null` (flee off) — existing AI tests untouched.
+- `GameLogic.startStage2()`: sets `fleeing=true` on all nine spawned ghosts.
+- `FleeTest.java`: 16 headless checks (new). **All 210 headless tests pass** (194 + 16).
+- Note: kill-scaling (§13.2, ghosts get faster as kills accumulate) makes the flee genuinely hard to catch — matches "never exceeds Pac-Man's speed".
+
+### Spec change — Pac-Man proximity curve revised (supersedes §13.3 pac formula)
+- **New rule (spec §13.3, updated):** `pacSpeed = pacBase × (PAC_FAR_FACTOR + (PAC_NEAR_FACTOR − PAC_FAR_FACTOR) / (1 + d))` with `PAC_FAR_FACTOR = 0.5`, `PAC_NEAR_FACTOR = 3.0` — Pac-Man is slower than his base when ghosts are far (0.5×) and surges to 3× base at contact (past the old 2× ceiling); crosses plain base at d = 4. Ghost curve unchanged (full base far → `SLOW_FLOOR` 0.3× at contact). No-ghost branch → full base (kept for PelletTest/PacManMoveTest/VerticalMoveTest exact timing).
+- `GameLogic`: `PAC_BOOST` removed; `applyProximitySpeeds()` uses the new two-factor formula.
+- Stage 1 side effect (intended): pac far speed 1.5 < ghost 2.5, so ghosts can now catch a moving Pac-Man from ~3+ tiles; the 3× close-range surge enables last-second escapes.
+- `Stage1Test` header + inline comment updated; `testProximitySpeedInGame` passes unchanged (both formulas give exactly 4.0 at d=2). **All 210 headless tests pass.**
+
+## Next up: Phase 4 — Stage 2 (commit 4d)
+
+### Commit 4d — Stage 2 completion → 5s wait → MONSTER_REVEAL
+- When `stage2Kills() == 9`: set `state=MONSTER_REVEAL` and start a 5-second timer (spec §4.5).
+- Save Stage 1's `hud.pellets` as `totalPelletsCollected` for Sub-Phase B (spec §3.6).
+- **Verify**: clearing 9 ghosts waits 5 s then advances to the Final Sequence placeholder.
 
 ## Done (Phase 3)
 
 ### Commit 3j — Proximity speed modulation + unbounded fear ✅
 - `PacMan`/`Ghost`: `baseSpeedTiles` field + `setEffectiveSpeed()`; `setSpeedTiles` now re-tunes base+effective (Stage 2 kill-scaling path, spec §13.2).
 - `GhostManager`: `SLOW_FLOOR = 0.3`; 7-arg `updateAll` applies per-tick ghost slowdown `base × (0.3 + 0.7·d/(1+d))`; 5-arg compat overload for AI unit tests; public static `proximitySpeed(base, pacPx, pacPy, g)`; shared private `dispatch`.
-- `GameLogic`: `PAC_BOOST = 1.0`; `applyProximitySpeeds()` (pac `base × (1 + 1/(1+d))`), `nearestGhostDist()` (shared by fear + speed); `tickStage1` reordered to apply speeds first; 100-cap removed from `tickFear` (unbounded above, spec §14.1).
+- `GameLogic`: `PAC_BOOST = 1.0` (later revised — see below); `applyProximitySpeeds()` (pac `base × (1 + 1/(1+d))`, later revised), `nearestGhostDist()` (shared by fear + speed); `tickStage1` reordered to apply speeds first; 100-cap removed from `tickFear` (unbounded above, spec §14.1).
 - `spec.md`: §3.2 rows note §13.3; new §13.3 Proximity Speed Modulation; §14.1 unbounded; §14.2 `fear -= totalFear/9`; §6.1 Fear row; §16 tests 19–20. `Plan.md`: 3i clamp superseded note; new Commit 3j; 4a/4b/4c updated for base-speed + carried-over fear.
 - `PelletTest`: ghosts cleared in the two exact-timing tests (isolation).
 - `Stage1Test`: 34 checks (was 22) — `testFearUnbounded`, `testProximitySpeedFormula`, `testProximitySpeedInGame` replace `testFearClampsAt100`.

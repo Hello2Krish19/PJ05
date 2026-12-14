@@ -88,7 +88,7 @@ Nine ghosts are arranged in **three adjacent groups** at the start of the stage.
 ### 4.4 Ghost Behavior
 
 1. **Idle Phase**: All nine ghosts remain completely stationary until Pac-Man kills the first ghost.
-2. **Active Phase**: After the first ghost is killed, all remaining ghosts move **independently** (no longer grouped). Each ghost follows the behavior type of its original group: Group A ghosts hunt, Group B ghosts ambush, and Group C ghosts patrol (see §3.3). Ghosts always pass through one another.
+2. **Active Phase**: After the first ghost is killed, all remaining ghosts move **independently** (no longer grouped) and **run away from Pac-Man**: each ghost heads toward the tile farthest from Pac-Man (BFS distance, recomputed each tick). The §3.3 group behaviors (hunt/ambush/patrol) do not apply in Stage 2. Contact kills the ghost (see §4.6). Ghosts always pass through one another.
 3. **Speed Scaling**: Each time a ghost is killed, all surviving ghosts' speed increases incrementally, but **never exceeds Pac-Man's speed**.
 4. **Death**: When Pac-Man's position overlaps a ghost's position, that ghost is **permanently removed**. Its death position (tile coordinates) is recorded in an ordered list.
 
@@ -370,10 +370,12 @@ ghostSpeed = baseSpeed + speedIncrement × ghostsKilledCount
 Each tick, before movement, both sides' speeds are recomputed from their base speeds using the Euclidean distance `d` (in tile units) to the other entity:
 
 ```
-pacSpeed = pacBase × (1 + PAC_BOOST / (1 + d))
+pacSpeed = pacBase × (PAC_FAR_FACTOR + (PAC_NEAR_FACTOR − PAC_FAR_FACTOR) / (1 + d))
 ghostSpeed = ghostBase × (SLOW_FLOOR + (1 - SLOW_FLOOR) · d / (1 + d))
 ```
-- `PAC_BOOST = 1.0` — Pac-Man gains up to 2× his base speed when a ghost is on top of him.
+- `PAC_FAR_FACTOR = 0.5` — when a ghost is far away, Pac-Man moves at half his base speed (he is deliberately slower when safe).
+- `PAC_NEAR_FACTOR = 3.0` — when a ghost is on top of him, Pac-Man surges to 3× his base speed (faster than the old 2× ceiling). He crosses his plain base speed at d = 4 tiles.
+- When no ghost is alive, Pac-Man runs at his full base speed.
 - `SLOW_FLOOR = 0.3` — a ghost on top of Pac-Man moves at 30% of its base speed; far away it approaches its full base speed.
 - `d` is the distance to the **nearest** ghost (for Pac-Man) or to Pac-Man (for each ghost), in tile units (pixel distance ÷ tile size).
 - The base speeds are never modified; modulation is re-applied from live positions every tick.

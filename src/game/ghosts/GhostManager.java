@@ -5,6 +5,7 @@ import game.Maze;
 import game.Point;
 
 import java.awt.Color;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -57,6 +58,53 @@ public class GhostManager {
         spawn(0, 5, 1,  new Color(0xff0000), Ghost.Behavior.HUNTER,    speed);
         spawn(1, 8, 1,  new Color(0xffb8ff), Ghost.Behavior.AMBUSHER,  speed);
         spawn(2, 11, 1, new Color(0x00ffff), Ghost.Behavior.PATROLLER, speed);
+    }
+
+    /**
+     * Commit 4b (spec §4.3, §12.2): spawn the Stage 2 nine-ghost formation.
+     * <p>
+     * Three adjacent groups along the upper-center corridor (row 1), each
+     * 2 normal + 1 small:
+     * <pre>
+     *   Group A (orange,  HUNTER):    (3,1) (4,1) (5,1)small
+     *   Group B (magenta, AMBUSHER):  (7,1) (8,1) (9,1)small
+     *   Group C (lime,    PATROLLER): (11,1)(12,1)(13,1)small
+     * </pre>
+     * All ghosts start {@code moving=false} (Idle Phase, spec §4.4.1).
+     * Base speed: 1.5 tiles/s (spec §13.1); kill-scaling arrives in commit 4c.
+     *
+     * @param maze used to validate spawn tiles before adding
+     */
+    public void spawnStage2Ghosts(Maze maze) {
+        this.mazeRef = maze;
+        ghosts.clear();
+        double speed = 1.5;
+        Color orange  = new Color(0xff8800);
+        Color magenta = new Color(0xff00ff);
+        Color lime    = new Color(0x88ff00);
+
+        // Group A — HUNTER
+        spawn(0,  3, 1, orange,  Ghost.Behavior.HUNTER,    speed);
+        spawn(1,  4, 1, orange,  Ghost.Behavior.HUNTER,    speed);
+        spawn(2,  5, 1, orange,  Ghost.Behavior.HUNTER,    speed);
+        // Group B — AMBUSHER
+        spawn(3,  7, 1, magenta, Ghost.Behavior.AMBUSHER,  speed);
+        spawn(4,  8, 1, magenta, Ghost.Behavior.AMBUSHER,  speed);
+        spawn(5,  9, 1, magenta, Ghost.Behavior.AMBUSHER,  speed);
+        // Group C — PATROLLER
+        spawn(6, 11, 1, lime,    Ghost.Behavior.PATROLLER, speed);
+        spawn(7, 12, 1, lime,    Ghost.Behavior.PATROLLER, speed);
+        spawn(8, 13, 1, lime,    Ghost.Behavior.PATROLLER, speed);
+
+        // Third ghost in each group is small (spec §4.3)
+        ghosts.get(2).setSmall(true);
+        ghosts.get(5).setSmall(true);
+        ghosts.get(8).setSmall(true);
+
+        // All start stationary — Idle Phase (spec §4.4.1)
+        for (Ghost g : ghosts) {
+            g.setMoving(false);
+        }
     }
 
     /**
@@ -137,10 +185,22 @@ public class GhostManager {
                            game.Direction pacFacing, double pacPx, double pacPy) {
         this.mazeRef = maze;
         Point pac = new Point(pacCol, pacRow);
+        // Stage 2 flee mode (spec §4.4.2): when any living, moving ghost is
+        // fleeing, compute the tile farthest from Pac-Man once per tick so
+        // every fleeing ghost can path toward it.
+        int[][] dist = null;
+        Point fleeTarget = null;
+        for (Ghost g : ghosts) {
+            if (g.alive() && g.moving() && g.fleeing()) {
+                dist = bfsDistFrom(maze, pac);
+                fleeTarget = farthestFloorTile(maze, pac, dist);
+                break;
+            }
+        }
         for (Ghost g : ghosts) {
             if (!g.alive() || !g.moving()) continue;
             g.setEffectiveSpeed(proximitySpeed(g.baseSpeedTiles(), pacPx, pacPy, g));
-            dispatch(g, dt, maze, pac, pacFacing);
+            dispatch(g, dt, maze, pac, pacFacing, g.fleeing() ? fleeTarget : null);
         }
     }
 
@@ -175,12 +235,21 @@ public class GhostManager {
         for (Ghost g : ghosts) {
             if (!g.alive() || !g.moving()) continue;
             g.setEffectiveSpeed(g.baseSpeedTiles());
-            dispatch(g, dt, maze, pac, pacFacing);
+            dispatch(g, dt, maze, pac, pacFacing, null);
         }
     }
 
-    /** Behavior dispatch shared by both updateAll overloads. */
-    private void dispatch(Ghost g, double dt, Maze maze, Point pac, game.Direction pacFacing) {
+    /**
+     * Behavior dispatch shared by both updateAll overloads. When
+     * {@code fleeTarget != null} the ghost runs the flee AI (spec §4.4.2,
+     * Stage 2) regardless of its {@link Ghost.Behavior} group.
+     */
+    private void dispatch(Ghost g, double dt, Maze maze, Point pac,
+                          game.Direction pacFacing, Point fleeTarget) {
+        if (fleeTarget != null) {
+            tickFlee(g, dt, maze, fleeTarget);
+            return;
+        }
         switch (g.behavior()) {
             case HUNTER:
                 tickHunter(g, dt, maze, pac);
@@ -440,5 +509,114 @@ public class GhostManager {
             case RIGHT: return Direction.LEFT;
             default:    return null;
         }
+    }
+
+    // ── Flee AI (Stage 2, spec §4.4.2) ──────────────────────────────
+
+    /**
+     * Stage 2 flee AI (spec §4.4.2): run away from Pac-Man by heading
+     * toward the tile farthest from him.
+     * <p>
+     * The farthest tile is recomputed once per tick in {@link #updateAll}
+     * (shared by all fleeing ghosts) and passed in as {@code fleeTarget}.
+     * At every tile center the ghost re-plans via
+     * {@link Maze#pathNextStep} toward that tile — the same
+     * optimal-convergence mechanism the Hunter uses (commit 3f), aimed
+     * in the opposite direction. Sub-tile motion mirrors the Hunter's
+     * advance loop.
+     */
+    private void tickFlee(Ghost g, double dt, Maze maze, Point fleeTarget) {
+        Direction facing = g.facing();
+
+        if (g.isAtTileCenter()) {
+            if (fleeTarget == null || g.tileCol() == fleeTarget.col
+                    && g.tileRow() == fleeTarget.row) {
+                // No escape route (degenerate: ghost already on the
+                // farthest tile or unreachable). Hold position.
+                g.setFacing(null);
+                return;
+            }
+            facing = directionTo(g, fleeTarget);
+            if (facing == null) {
+                g.setFacing(null);
+                return;
+            }
+            g.setFacing(facing);
+        }
+        if (facing == null) return;
+
+        double p = g.progress() + g.speedTiles() * dt;
+        while (p >= 1.0) {
+            int nc = g.tileCol(), nr = g.tileRow();
+            switch (facing) {
+                case UP:    nr--; break;
+                case DOWN:  nr++; break;
+                case LEFT:  nc--; break;
+                case RIGHT: nc++; break;
+            }
+            g.setTile(nc, nr);
+            p -= 1.0;
+            if (!maze.canMove(nc, nr, facing)) {
+                g.setProgress(0.0);
+                g.setFacing(null);
+                return;
+            }
+        }
+        g.setProgress(p);
+    }
+
+    /**
+     * BFS distance grid from a single tile over floor tiles.
+     * {@code dist[r][c] >= 0} when reachable, -1 otherwise.
+     * (Same traversal as {@link Maze#pathNextStep}; exposed for the
+     * flee AI's farthest-tile search and for tests.)
+     */
+    public static int[][] bfsDistFrom(Maze maze, Point from) {
+        int rows = maze.rows(), cols = maze.cols();
+        int[][] dist = new int[rows][cols];
+        for (int[] row : dist) java.util.Arrays.fill(row, -1);
+        if (from == null || !maze.isFloor(from.col, from.row)) return dist;
+
+        ArrayDeque<Point> queue = new ArrayDeque<>();
+        dist[from.row][from.col] = 0;
+        queue.add(from);
+        while (!queue.isEmpty()) {
+            Point cur = queue.poll();
+            for (Direction d : Direction.values()) {
+                int nc = cur.col, nr = cur.row;
+                switch (d) {
+                    case UP:    nr--; break;
+                    case DOWN:  nr++; break;
+                    case LEFT:  nc--; break;
+                    case RIGHT: nc++; break;
+                    default:    break;
+                }
+                if (maze.inBounds(nc, nr) && maze.isFloor(nc, nr)
+                        && dist[nr][nc] == -1) {
+                    dist[nr][nc] = dist[cur.row][cur.col] + 1;
+                    queue.add(new Point(nc, nr));
+                }
+            }
+        }
+        return dist;
+    }
+
+    /**
+     * The floor tile farthest from {@code pac} (max BFS distance).
+     * Ties broken by smallest (row, col) for determinism.
+     * Returns {@code null} when {@code pac} itself is not a floor tile.
+     */
+    public static Point farthestFloorTile(Maze maze, Point pac, int[][] dist) {
+        if (pac == null || !maze.isFloor(pac.col, pac.row)) return null;
+        Point best = null;
+        int bestDist = -1;
+        for (Point t : maze.floorTiles()) {
+            int d = dist[t.row][t.col];
+            if (d > bestDist) {
+                bestDist = d;
+                best = t;
+            }
+        }
+        return best;
     }
 }

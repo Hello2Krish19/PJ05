@@ -74,6 +74,14 @@ public class GamePanel extends JPanel {
             return;
         }
 
+        // N = debug skip to next state (workaround for testing the
+        // final sequence before its commits land).
+        if (code == KeyEvent.VK_N) {
+            gameLogic.handleSkipNext();
+            repaint();
+            return;
+        }
+
         if (gameLogic.state() == GameState.TITLE) {
             // Any key starts the game (spec §10).
             gameLogic.handleStart();
@@ -130,6 +138,21 @@ public class GamePanel extends JPanel {
                 double py = pm.pixelY(MAZE_ORIGIN_Y);
                 renderer.drawPacMan(g2, px, py, Maze.TILE - 4, pm.color(),
                         pm.animFrame(), pm.facing());
+                break;
+            case STAGE2:
+                // Commit 4b: Stage 2 render — same as STAGE1 minus pellets (all collected).
+                renderer.drawMaze(g2, gameLogic.maze(), MAZE_ORIGIN_X, MAZE_ORIGIN_Y);
+                // 9 idle ghosts (commit 4b); small ghosts render at tile-10 (spec §4.3).
+                renderer.drawGhosts(g2, gameLogic.ghosts().ghosts(),
+                        MAZE_ORIGIN_X, MAZE_ORIGIN_Y, gameLogic.elapsed());
+                renderer.drawHud(g2, gameLogic.hud());
+                renderer.drawObjective(g2, gameLogic.hud().objective,
+                        MAZE_ORIGIN_X + MAZE_PX_W, MAZE_ORIGIN_Y + MAZE_PX_H);
+                PacMan pm2 = gameLogic.pacMan();
+                double px2 = pm2.pixelX(MAZE_ORIGIN_X);
+                double py2 = pm2.pixelY(MAZE_ORIGIN_Y);
+                renderer.drawPacMan(g2, px2, py2, Maze.TILE - 4, pm2.color(),
+                        pm2.animFrame(), pm2.facing());
                 break;
             case DEATH:
                 drawDeath(g2);

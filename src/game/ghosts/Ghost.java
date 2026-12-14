@@ -65,6 +65,13 @@ public class Ghost {
     /** Whether this ghost is currently moving (Stage 2 idle phase, spec §4.4). */
     private boolean moving;
 
+    /**
+     * Whether this ghost flees Pac-Man instead of hunting (Stage 2,
+     * spec §4.4.2). When true, {@code GhostManager.dispatch} routes this
+     * ghost through the flee AI regardless of its {@link #behavior}.
+     */
+    private boolean fleeing;
+
     // ── Behavior ────────────────────────────────────────────────────
 
     /** AI behavior type (spec §3.3). */
@@ -95,6 +102,7 @@ public class Ghost {
         this.alive = true;
         this.moving = true;
         this.behavior = behavior;
+        this.fleeing = false;
     }
 
     // ── Getters ─────────────────────────────────────────────────────
@@ -110,6 +118,7 @@ public class Ghost {
     public boolean small() { return small; }
     public boolean alive() { return alive; }
     public boolean moving() { return moving; }
+    public boolean fleeing() { return fleeing; }
     public Behavior behavior() { return behavior; }
 
     /**
@@ -143,6 +152,8 @@ public class Ghost {
     public void setSmall(boolean s) { this.small = s; }
     public void setAlive(boolean a) { this.alive = a; }
     public void setMoving(boolean m) { this.moving = m; }
+    /** Set flee mode (Stage 2, spec §4.4.2). */
+    public void setFleeing(boolean f) { this.fleeing = f; }
 
     // ── Pixel position (for rendering) ──────────────────────────────
 

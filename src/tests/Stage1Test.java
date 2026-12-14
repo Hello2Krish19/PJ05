@@ -19,8 +19,9 @@ import java.awt.Color;
  * Stage 2 is divided evenly across the nine ghosts (spec §14.2), so the
  * total after all kills is exactly 0.
  *
- * Speed model (spec §13.3, commit 3j):
- *   pacSpeed = pacBase × (1 + PAC_BOOST/(1+d))          PAC_BOOST = 1.0
+ * Speed model (spec §13.3, commit 3j, revised):
+ *   pacSpeed = pacBase × (PAC_FAR_FACTOR + (PAC_NEAR_FACTOR-PAC_FAR_FACTOR)/(1+d))
+ *              PAC_FAR_FACTOR = 0.5, PAC_NEAR_FACTOR = 3.0
  *   ghostSpd = ghostBase × (SLOW_FLOOR + (1-SLOW_FLOOR)·d/(1+d))   SLOW_FLOOR = 0.3
  * where d is the Euclidean tile distance to the nearest ghost / Pac-Man.
  *
@@ -229,7 +230,7 @@ public class Stage1Test {
         gl.ghosts().spawn(0, 10, 11, Color.RED, Ghost.Behavior.PATROLLER, 2.5);
         gl.tick(DT); // d = 2 tiles
         check("state still STAGE1", gl.state() == GameState.STAGE1);
-        // Pac-Man: 3.0 * (1 + 1/(1+2)) = 3.0 * 4/3 = 4.0
+        // Pac-Man: 3.0 * (0.5 + 2.5/(1+2)) = 3.0 * 4/3 = 4.0 (revised §13.3)
         check("pac effective speed > base (boost)",
                 gl.pacMan().speedTiles() > gl.pacMan().baseSpeedTiles());
         check("pac effective speed ~ 4.0", Math.abs(gl.pacMan().speedTiles() - 4.0) < 1e-9);

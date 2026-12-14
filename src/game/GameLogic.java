@@ -4,6 +4,11 @@ import game.pacman.PacMan;
 import game.ghosts.Ghost;
 import game.ghosts.GhostManager;
 
+import java.awt.Color;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
 /**
  * Core game state machine (spec §11.1). Pure logic — no Swing dependency,
  * so it stays unit-testable. Rendering lives in {@code ui/GamePanel}.
@@ -32,8 +37,46 @@ public class GameLogic {
     private double fearValue;
 
     // ── Commit 3j: proximity speed modulation (spec §13.3) ─────────────
-    /** Max Pac-Man speed-up factor at zero ghost distance (spec §13.3). */
-    private static final double PAC_BOOST = 1.0;
+    /**
+     * Pac-Man speed factor when a ghost is far away (spec §13.3, revised).
+     * Pac-Man is deliberately slower than his base when the ghosts are
+     * distant; the factor rises as the nearest ghost closes in.
+     */
+    private static final double PAC_FAR_FACTOR = 0.5;
+    /**
+     * Pac-Man speed factor when a ghost is on top of him (spec §13.3,
+     * revised). Deliberately faster than the old 2× ceiling so close-range
+     * chases end in a decisive surge.
+     */
+    private static final double PAC_NEAR_FACTOR = 3.0;
+
+    // ── Commit 4c: Stage 2 kill / activation / scaling (spec §4.4, §13.2, §14.2) ──
+    /** Initial Stage 2 ghost base speed (spec §13.1). */
+    private static final double STAGE2_GHOST_BASE = 1.5;
+    /**
+     * Speed increment per kill (spec §13.2). Chosen so that after 8 kills
+     * (the maximum before the last ghost is killed):
+     *   1.5 + 8 × 0.36 = 4.38  <  pacMan base 4.5 − 0.1 = 4.4  (cap respected).
+     */
+    private static final double STAGE2_SPEED_INCREMENT = 0.36;
+    /** Total ghosts in Stage 2; fear denominator (spec §14.2). */
+    private static final int TOTAL_STAGE2_GHOSTS = 9;
+
+    /**
+     * Ordered list of tile positions where each Stage 2 ghost was killed
+     * (spec §4.4.4, §5.4.2 — used by the ending reveal in Phase 5).
+     */
+    private final List<Point> deathPositions = new ArrayList<>();
+
+    /**
+     * Unbounded fear value captured at the start of Stage 2 (commit 3j / spec §14.2).
+     * Each kill drops {@code totalFearAtStageStart / TOTAL_STAGE2_GHOSTS} from the
+     * running fear, so all nine kills bring fear to exactly 0.
+     */
+    private double totalFearAtStageStart;
+
+    /** Number of ghosts killed in the current Stage 2 run (resets on entry). */
+    private int stage2Kills;
 
     public GameLogic() {
         reset();
@@ -51,6 +94,9 @@ public class GameLogic {
         ghosts = new GhostManager();
         ghosts.spawnStage1Ghosts(); // 3 ghosts in upper-center (spec §12.1)
         fearValue = 0; // commit 3i
+        deathPositions.clear(); // commit 4c
+        totalFearAtStageStart = 0; // commit 4c
+        stage2Kills = 0; // commit 4c
     }
 
     /** The maze model, used by both rendering and (later) gameplay logic. */
@@ -78,8 +124,98 @@ public class GameLogic {
         elapsed += dt;
         if (state == GameState.STAGE1) {
             tickStage1(dt);
+        } else if (state == GameState.STAGE2) {
+            tickStage2(dt);
         }
-        // STAGE2 / Final Sequence ticks arrive in Phases 4–5.
+        // Final Sequence ticks arrive in Phase 5.
+    }
+
+    /**
+     * Commit 4c (spec §4.4, §13.2, §14.2): full Stage 2 tick.
+     * <p>
+     * Idle Phase (before first kill): all ghosts have {@code moving=false},
+     * so {@code updateAll} skips them — only Pac-Man moves.
+     * <p>
+     * Active Phase (after first kill): all survivors have {@code moving=true}
+     * and run their group's AI behavior (HUNTER / AMBUSHER / PATROLLER).
+     * Proximity modulation (§13.3) applies to both sides each tick.
+     * <p>
+     * Fear does not rise in Stage 2 (spec §14.2); it only drops on kills.
+     * Pac-Man cannot die in Stage 2 (spec §4.6).
+     */
+    private void tickStage2(double dt) {
+        applyProximitySpeeds();
+        tickPacMan(dt);
+        ghosts.updateAll(dt, maze,
+                pacMan.tileCol(), pacMan.tileRow(), pacMan.facing(),
+                pacMan.pixelX(0), pacMan.pixelY(0));
+        checkStage2Kills();
+    }
+
+    /**
+     * Commit 4c (spec §4.4.4): check for Pac-Man–ghost overlap in Stage 2.
+     * Overlapping ghosts are permanently removed (not Pac-Man, per §4.6).
+     * Uses the same AABB box sizes as Stage 1 collision (commits 3i/3b/3d).
+     */
+    private void checkStage2Kills() {
+        double pacHalf = (Maze.TILE - 4) / 2.0;
+        double px = pacMan.pixelX(0), py = pacMan.pixelY(0);
+        for (Ghost g : ghosts.ghosts()) {
+            if (!g.alive()) continue;
+            double gSize = g.small() ? (Maze.TILE - 10) : (Maze.TILE - 4);
+            double gHalf = gSize / 2.0;
+            double dx = px - g.pixelX(0);
+            double dy = py - g.pixelY(0);
+            if (Math.abs(dx) < (pacHalf + gHalf)
+                    && Math.abs(dy) < (pacHalf + gHalf)) {
+                killGhost(g);
+            }
+        }
+    }
+
+    /**
+     * Commit 4c (spec §4.4): process one ghost kill in Stage 2.
+     * <ol>
+     *   <li>Record death position (spec §4.4.4, §5.4.2).</li>
+     *   <li>Mark ghost permanently dead.</li>
+     *   <li>If this is the first kill, activate all survivors
+     *       ({@code moving=true}, spec §4.4.2 — Active Phase).</li>
+     *   <li>Scale surviving ghosts' base speed
+     *       ({@code base + increment × kills}, capped at
+     *       {@code pacManBase − 0.1}, spec §13.2).</li>
+     *   <li>Drop fear by {@code totalFearAtStageStart / 9}
+     *       (spec §14.2 — all nine kills bring fear to exactly 0).</li>
+     * </ol>
+     */
+    private void killGhost(Ghost g) {
+        // 1. Record death position (ordered list, spec §4.4.4)
+        deathPositions.add(new Point(g.tileCol(), g.tileRow()));
+
+        // 2. Permanently remove
+        g.setAlive(false);
+
+        // 3. Increment kill count
+        stage2Kills++;
+
+        // 4. First kill → activate all survivors (Active Phase, spec §4.4.2)
+        if (stage2Kills == 1) {
+            for (Ghost survivor : ghosts.ghosts()) {
+                if (survivor.alive()) survivor.setMoving(true);
+            }
+        }
+
+        // 5. Speed scaling for all survivors (spec §13.2)
+        double cap = pacMan.baseSpeedTiles() - 0.1;
+        double newBase = Math.min(
+                STAGE2_GHOST_BASE + STAGE2_SPEED_INCREMENT * stage2Kills, cap);
+        for (Ghost survivor : ghosts.ghosts()) {
+            if (survivor.alive()) survivor.setSpeedTiles(newBase);
+        }
+
+        // 6. Fear drop (spec §14.2): totalFear / 9 per kill, floored at 0
+        fearValue -= totalFearAtStageStart / TOTAL_STAGE2_GHOSTS;
+        if (fearValue < 0) fearValue = 0;
+        hud.fear = (int) fearValue;
     }
 
     /**
@@ -104,14 +240,17 @@ public class GameLogic {
     }
 
     /**
-     * Commit 3j (spec §13.3): derive Pac-Man's effective speed from the
-     * distance to the nearest alive ghost:
+     * Commit 3j (spec §13.3, revised): derive Pac-Man's effective speed from
+     * the distance to the nearest alive ghost:
      * <pre>
-     *   pacSpeed = base × (1 + PAC_BOOST / (1 + d))      (d in tile units)
+     *   pacSpeed = base × (PAC_FAR_FACTOR
+     *                   + (PAC_NEAR_FACTOR − PAC_FAR_FACTOR) / (1 + d))
      * </pre>
-     * Pac-Man is at base speed when no ghost is close and up to
-     * {@code base × (1 + PAC_BOOST)} (2× by default) when a ghost is on top of
-     * him. Ghosts get the mirror-image slowdown in
+     * Pac-Man is at {@code base × PAC_FAR_FACTOR} (0.5×) when a ghost is far
+     * away and surges to {@code base × PAC_NEAR_FACTOR} (3×) when a ghost is
+     * on top of him; he crosses his plain base speed at d = 4 tiles. When no
+     * ghost is alive he runs at full base speed (kept for movement tests and
+     * for a ghost-free maze). Ghosts get the mirror-image slowdown in
      * {@code GhostManager.updateAll} (spec §13.3). Re-applied each tick so the
      * speed tracks live positions; the base is never mutated, so Stage 2
      * kill-scaling (spec §13.2) still operates on a clean base.
@@ -119,7 +258,8 @@ public class GameLogic {
     private void applyProximitySpeeds() {
         double d = nearestGhostDist();
         if (d < Double.MAX_VALUE) {
-            pacMan.setEffectiveSpeed(pacMan.baseSpeedTiles() * (1.0 + PAC_BOOST / (1.0 + d)));
+            pacMan.setEffectiveSpeed(pacMan.baseSpeedTiles()
+                    * (PAC_FAR_FACTOR + (PAC_NEAR_FACTOR - PAC_FAR_FACTOR) / (1.0 + d)));
         } else {
             pacMan.setEffectiveSpeed(pacMan.baseSpeedTiles());
         }
@@ -207,7 +347,7 @@ public class GameLogic {
             hud.pellets++;
             // STAGE1 completion: all pellets collected → STAGE2 (spec §3.5)
             if (maze.pelletCount() == 0) {
-                state = GameState.STAGE2; // stub; real handoff in Phase 4
+                startStage2();
             }
         }
     }
@@ -342,13 +482,94 @@ public class GameLogic {
         }
     }
 
+    /**
+     * Commit 4a (spec §4.2): Stage 1 → Stage 2 handoff.
+     * Pac-Man turns red, gets 1.5× Stage 1 base speed (4.5 tiles/s),
+     * and resets to the lower-center spawn. Proximity modulation
+     * (commit 3j) still applies on top of the new base each tick.
+     */
+    private void startStage2() {
+        state = GameState.STAGE2;
+        pacMan.setColor(Color.RED);
+        pacMan.setSpeedTiles(4.5); // 1.5 × Stage 1 base (3.0), spec §4.2
+        pacMan.setTile(PacMan.SPAWN_COL, PacMan.SPAWN_ROW);
+        pacMan.setProgress(0.0);
+        pacMan.setFacing(null);
+        pacMan.setDesired(null);
+        ghosts.spawnStage2Ghosts(maze); // commit 4b: 9 idle ghosts, 3 groups (spec §4.3)
+        // Stage 2 ghosts flee Pac-Man (spec §4.4.2): override group behavior
+        for (Ghost g : ghosts.ghosts()) {
+            g.setFleeing(true);
+        }
+        // commit 4c: capture unbounded fear and clear kill state for the new run
+        totalFearAtStageStart = fearValue; // spec §14.2
+        deathPositions.clear();
+        stage2Kills = 0;
+        hud.showGuilt = false; // guilt only appears in Sub-Phase C (spec §6.2)
+        hud.objective = "Make them pay."; // spec §4.1
+    }
+
     /** R key from any state: full reset back to TITLE (spec §18). */
     public void handleRestart() {
         reset();
     }
 
+    /**
+     * DEBUG WORKAROUND: N key — skip to the next state in the chain.
+     * STAGE1 -> STAGE2 -> MONSTER_REVEAL -> SUB_PHASE_A -> SUB_PHASE_B
+     * -> SUB_PHASE_C -> WIN. When skipping out of STAGE2, the remaining
+     * alive ghosts' positions are recorded in deathPositions so the
+     * ending reveal (Phase 5) has data to work with.
+     * Not part of spec — intended for testing/rendering the final sequence
+     * before its commits land.
+     */
+    public void handleSkipNext() {
+        switch (state) {
+            case STAGE1:
+                startStage2();
+                break;
+            case STAGE2:
+                for (Ghost g : ghosts.ghosts()) {
+                    if (g.alive()) {
+                        deathPositions.add(new Point(g.tileCol(), g.tileRow()));
+                        g.setAlive(false);
+                    }
+                }
+                state = GameState.MONSTER_REVEAL;
+                break;
+            case MONSTER_REVEAL:
+                state = GameState.SUB_PHASE_A;
+                break;
+            case SUB_PHASE_A:
+                state = GameState.SUB_PHASE_B;
+                break;
+            case SUB_PHASE_B:
+                state = GameState.SUB_PHASE_C;
+                break;
+            case SUB_PHASE_C:
+                state = GameState.WIN;
+                break;
+            default:
+                break;
+        }
+    }
+
     public GameState state() {
         return state;
+    }
+
+    /**
+     * Commit 4c (spec §4.4.4, §5.4.2): ordered list of tile positions where
+     * Stage 2 ghosts were killed. Read by the ending reveal (Phase 5) to place
+     * the grey non-interactive ghosts. Unmodifiable view.
+     */
+    public List<Point> deathPositions() {
+        return Collections.unmodifiableList(deathPositions);
+    }
+
+    /** Number of Stage 2 ghosts killed in the current run (0–9). */
+    public int stage2Kills() {
+        return stage2Kills;
     }
 
     /** Directly set state (for testing and debug forcing). */

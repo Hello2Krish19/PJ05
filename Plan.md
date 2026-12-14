@@ -215,6 +215,11 @@ Swing so it stays testable per spec §11.1.
   5-arg compat overload keeps the AI unit tests at base speed.
 - `GameLogic`: `applyProximitySpeeds()` sets
   `pacSpd = base × (1 + PAC_BOOST/(1+d))`, `PAC_BOOST = 1.0` (up to 2× at d=0).
+  **Revised** (spec §13.3 update, 2026-12-14): `pacSpd = base × (PAC_FAR_FACTOR
+  + (PAC_NEAR_FACTOR−PAC_FAR_FACTOR)/(1+d))`, `PAC_FAR_FACTOR = 0.5`,
+  `PAC_NEAR_FACTOR = 3.0` — Pac-Man is slower when ghosts are far (0.5× base)
+  and surges past the old 2× ceiling (3× at contact); full base when no ghost
+  is alive. Ghost curve unchanged (full base far → 0.3× floor at contact).
 - Fear (spec §14.1/§14.2): the 100 clamp is removed — fear is unbounded above,
   floored at 0; Stage 2 will drop `totalFearAtStageStart/9` per kill (9 kills → 0).
 - `PelletTest`: `ghosts().clear()` in the two exact-timing tests (boost would
@@ -241,13 +246,16 @@ Swing so it stays testable per spec §11.1.
 - Arrange three **adjacent groups** in the upper-center region.
 - All start `moving=false` (Idle Phase, spec §4.4.1). Fear carries over from
   Stage 1 (unbounded, commit 3j) and `hud.showGuilt=false`.
+- Groups determine color/layout only — the Stage 2 AI is the shared FLEE
+  behavior (spec §4.4.2, revised): all nine run away from Pac-Man.
 - **Verify**: 9 ghosts (6 normal, 3 small, three distinct group colors) sit still.
 
 ### Commit 4c — Contact kills ghost + activation + speed scaling + death record
 - In STAGE2, Pac-Man overlapping a ghost **permanently removes that ghost** and
   records its tile into `List<Point> deathPositions` (spec §4.4.4, §16 test 6).
-- First kill flips all survivors `moving=true` (Active Phase, spec §4.4.2); each
-  then runs its own group's behavior.
+- First kill flips all survivors `moving=true` (Active Phase, spec §4.4.2);
+  each then flees Pac-Man (spec §4.4.2, revised — §3.3 group behaviors apply
+  to Stage 1 only).
 - Speed scaling on every kill: `speed = min(base + increment*kills, pacSpeed-0.1)`
   (spec §13.2). Pick `base=1.5`, `increment` so 8 kills lands just under 4.4.
 - Fear on each kill: `fear -= totalFearAtStageStart/9`, clamped at 0
