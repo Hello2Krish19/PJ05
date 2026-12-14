@@ -1,4 +1,4 @@
-# Zoo.md — Phase 3 in progress (commits 1a–3f done)
+# Zoo.md — Phase 3 in progress (commits 1a–3g done)
 
 ## What exists
 
@@ -11,7 +11,7 @@
 | `src/ui/SpriteRenderer.java` | Stateless drawing: `drawMaze(g2, maze, ox, oy)`, `drawPellets(g2, maze, ox, oy)`, `drawHud(g2, hud)`, `drawObjective(g2, text, mazeRightX, belowMazeY)`, `drawPacMan(g2, cx, cy, size, color, animFrame, facing)`, `drawGhosts(g2, ghosts, ox, oy, elapsed)` |
 | `src/game/pacman/PacMan.java` | Pac-Man entity (commit 3a): `tileCol/tileRow`, `progress` (sub-tile 0–1), `facing`, `desired`, `speedTiles=3.0`, `animFrame`, `color`; `pixelX(ox)`/`pixelY(oy)` for rendering |
 | `src/game/ghosts/Ghost.java` | Ghost entity (commit 3d): `id`, `tileCol/tileRow`, `progress`, `facing`, `speedTiles=2.5`, `color`, `small`, `alive`, `moving`, `Behavior behavior` (enum `HUNTER/AMBUSHER/PATROLLER`); `pixelX(ox)`/`pixelY(oy)` |
-| `src/game/ghosts/GhostManager.java` | Ghost list: `spawnStage1Ghosts()` (3 ghosts at (5,1)/(8,1)/(11,1)), `spawn(id,col,row,color,behavior,speed)` (commit 3f), `clear()`, `ghosts()`, `isAnyAlive()`, `aliveCount()`, `indexOfBehavior(b)` (commit 3f), `updateAll(dt, maze, pacCol, pacRow, pacFacing)` — HUNTER AI implemented (commit 3f); AMBUSHER/PATROLLER static until 3g/3h. No ghost–ghost collision (spec §3.2). |
+| `src/game/ghosts/GhostManager.java` | Ghost list: `AMBUSHER_LOOKAHEAD = 3` (commit 3g), `spawnStage1Ghosts()` (3 ghosts at (5,1)/(8,1)/(11,1)), `spawn(id,col,row,color,behavior,speed)` (commit 3f), `clear()`, `ghosts()`, `isAnyAlive()`, `aliveCount()`, `indexOfBehavior(b)` (commit 3f), `updateAll(dt, maze, pacCol, pacRow, pacFacing)` — HUNTER AI (commit 3f), AMBUSHER AI (commit 3g); PATROLLER static until 3h. `predictPacManTile(maze, pac, pacFacing)` public static helper (commit 3g). No ghost–ghost collision (spec §3.2). |
 | `src/game/GameState.java` | 9-value enum |
 | `src/game/Direction.java` | `UP/DOWN/LEFT/RIGHT` |
 | `src/game/Point.java` | Immutable `(col, row)` tile coordinate; proper `equals`/`hashCode`/`toString` |
@@ -23,7 +23,8 @@
 | `src/tests/PelletTest.java` | Headless pellet verification (commit 3c): 25 tests for placement, collection, counter, STAGE1→STAGE2 transition, maze reset, full restart |
 | `src/tests/GhostTest.java` | Headless ghost verification (commit 3d): 27 tests for spawn count/positions/behaviors/colors/speed, alive state, pixel position, restart reset |
 | `src/tests/PathTest.java` | Headless BFS verification (commit 3e): 23 tests for degenerate cases, straight corridors, wall detours, optimal convergence vs independent BFS reference, unreachable tiles, adjacent-floor invariant |
-| `src/tests/HunterTest.java` | Headless Hunter AI verification (commit 3f): 21 tests for first-step legality, optimal convergence vs BFS on 7 spawn/target pairs, dead-end recovery, tracking a moving Pac-Man, hold-on-target, non-Hunter isolation, wall-spawn rejection |
+| `src/tests/HunterTest.java` | Headless Hunter AI verification (commit 3f): 21 tests for first-step legality, optimal convergence vs BFS on 7 spawn/target pairs, dead-end recovery, tracking a moving Pac-Man, hold-on-target, non-Hunter isolation, wall-spawn rejection. Updated in 3g: `testNonHuntersUnaffected` now expects the Ambusher to move (only Patroller stays static). |
+| `src/tests/AmbusherTest.java` | Headless Ambusher AI verification (commit 3g): 30 tests for prediction projection (full + clamped at walls, never on a wall tile), stopped-Pac-Man fallback, first-step legality, prediction-not-current discriminating case, optimal convergence vs BFS on 6 spawn/pac pairs, tracking a moving Pac-Man to its final predicted tile, hold-on-prediction, Hunter/Ambusher-active/Patroller-static isolation |
 
 ## Key implementation decisions (read before continuing)
 
@@ -88,11 +89,18 @@
 - Verified: 23/23 headless tests pass (`tests/PathTest.java`).
 
 **Hunter AI (commit 3f):**
-- `GhostManager.updateAll` now dispatches HUNTER ghosts to `tickHunter(g, dt, maze, pac)`; AMBUSHER and PATROLLER remain static placeholders (their commits are 3g/3h).
+- `GhostManager.updateAll` dispatches HUNTER ghosts to `tickHunter(g, dt, maze, pac)`.
 - `tickHunter`: at every tile center (`progress < 0.1`), re-plans via `maze.pathNextStep(curTile, pacTile)` and sets `facing` to the heading of that first step. Sub-tile motion mirrors `GameLogic.tickPacMan` (advance `speed*dt`, snap across tile centers, stop at walls).
 - **Design note:** the first implementation used a Manhattan-greedy "continue straight only if strictly closer" rule, which wandered into the (1,1) dead-end pocket and took 18 tiles instead of the optimal 14 for (5,1)→(1,11). Re-planning at *every* tile center is simpler, matches spec §3.3 exactly ("Path is computed over passable tiles (e.g., BFS / shortest-path), and the ghost takes one step toward Pac-Man each move"), and is cheap (BFS on 17×13 ≈ microseconds; at most one re-plan per 0.4s per ghost at 2.5 tiles/s).
 - `GhostManager.spawn(...)` added for AI tests and future Stage 2 group placement; rejects wall tiles with `IllegalArgumentException` (validated against `mazeRef`, bound on each `updateAll` call).
-- Verified: 21/21 headless tests pass (`tests/HunterTest.java`) — first-step legality, optimal convergence on 7 spawn/target pairs (including the dead-end-pair), dead-end recovery from a wall-facing heading, catching a slower moving Pac-Man, hold-on-target with no drift, Ambusher/Patroller isolation.
+- Verified: 21/21 headless tests pass (`tests/HunterTest.java`) — first-step legality, optimal convergence on 7 spawn/target pairs (including the dead-end-pair), dead-end recovery from a wall-facing heading, catching a slower moving Pac-Man, hold-on-target with no drift, non-Hunter isolation.
+
+**Ambusher AI (commit 3g):**
+- `GhostManager.updateAll` dispatches AMBUSHER ghosts to `tickAmbusher(g, dt, maze, pac, pacFacing)`; PATROLLER remains a static placeholder (commit 3h).
+- `predictPacManTile(maze, pac, pacFacing)` (public static): projects Pac-Man's current tile `AMBUSHER_LOOKAHEAD = 3` steps along `pacFacing`, stopping early at the first wall (clamped, spec §3.3). Prediction is always a floor tile. `pacFacing == null` (stopped Pac-Man) → prediction is Pac-Man's own tile (no information to project from).
+- `tickAmbusher`: structurally identical to `tickHunter` — at every tile center, re-plans via `maze.pathNextStep(curTile, predictedTile)` and sets `facing` to the heading of that first step; sub-tile advance loop is the same. The only difference from the Hunter is the target: predicted tile instead of current tile. This inherits the Hunter's optimal-convergence and dead-end-immunity properties for free.
+- **Discriminating behavior verified:** with Pac-Man at (4,11) facing RIGHT (predicted (7,11)), an Ambusher at (5,1) steps RIGHT (toward the prediction, via the col-7 corridor) — a Hunter in the same situation would step LEFT (toward the current tile, via the col-3 corridor).
+- Verified: 30/30 headless tests pass (`tests/AmbusherTest.java`) — prediction projection (4 directions), wall clamping (border walls, mid-corridor stops), stopped-Pac-Man fallback, first-step legality, prediction-not-current, optimal convergence on 6 spawn/pac pairs vs independent BFS, tracking a moving Pac-Man to its final predicted tile, hold-on-prediction with no drift, Patroller isolation.
 
 **`FontLoader` variants derive from a cached static base on each call** (not themselves cached); `registerFont` only for loaded TTFs, never the fallback.
 
@@ -130,6 +138,13 @@
 
 ## Done
 
+### Commit 3g — Ambusher AI ✅
+- `GhostManager`: `AMBUSHER_LOOKAHEAD = 3` constant; `updateAll` dispatches AMBUSHER to `tickAmbusher`; public static `predictPacManTile(maze, pac, pacFacing)` — projects 3 tiles along Pac-Man's facing, clamped at walls, null-facing → current tile.
+- `tickAmbusher`: re-plans via `pathNextStep` toward the predicted tile at every tile center; same sub-tile advance loop as the Hunter (commit 3f).
+- `src/tests/AmbusherTest.java`: 30 headless checks — prediction projection/clamping, stopped-Pac-Man fallback, first-step legality, prediction-not-current discriminating case, optimal convergence on 6 pairs, moving-Pac-Man tracking, hold-on-prediction, Patroller isolation.
+- `tests/HunterTest.testNonHuntersUnaffected` updated: Ambusher now expected to move (only Patroller static until 3h).
+- All 127 headless tests pass (30 Ambusher + 21 Hunter + 27 Ghost + 25 Pellet + 23 Path + 13 PacManMove + 8 VerticalMove).
+
 ### Commit 3f — Hunter AI ✅
 - `GhostManager`: `updateAll` dispatches HUNTER to `tickHunter` (re-plan via `pathNextStep` at every tile center, then advance sub-tile like Pac-Man); `spawn(id,col,row,color,behavior,speed)` helper (wall-rejecting); `indexOfBehavior(b)` accessor.
 - `src/tests/HunterTest.java`: 21 headless checks — first-step legality (walled-below spawn goes lateral), optimal convergence vs BFS on 7 pairs, dead-end recovery, moving-Pac-Man tracking, hold-on-target, non-Hunter isolation, wall-spawn rejection.
@@ -164,11 +179,10 @@
 - All 13 existing headless tests still pass.
 
 
-## Next up: Phase 3 — Stage 1 (commits 3g–3i)
+## Next up: Phase 3 — Stage 1 (commits 3h–3i)
 
-### Commit 3g–3h — Ghost AIs
-- **3g Ambusher**: predicted tile = Pac-Man tile projected `AMBUSHER_LOOKAHEAD = 3` tiles along `facing`, clamped at walls; BFS to that tile.
-- **3h Patroller**: at each tile center, gather non-wall neighbor directions excluding reversal-when-alternatives-exist; pick one at random.
+### Commit 3h — Patroller AI
+- At each tile center, gather non-wall neighbor directions excluding reversal-when-alternatives-exist; pick one at random.
 
 ### Commit 3i — Stage 1 spawn, fear proximity, death
 - Spawn 1 Hunter (red), 1 Ambusher (pink), 1 Patroller (cyan) in upper-center row 1, well separated. Speed `2.5 tiles/s`.

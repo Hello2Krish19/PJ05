@@ -18,9 +18,15 @@ import java.util.List;
  * no ghost–ghost collision is ever tested.
  * <p>
  * Commit 3d: spawn + rendering access. Commit 3f: Hunter AI.
- * Ambusher (3g) and Patroller (3h) remain static until their commits.
+ * Commit 3g: Ambusher AI. Patroller (3h) remains static until its commit.
  */
 public class GhostManager {
+
+    /**
+     * Number of tiles the Ambusher projects ahead of Pac-Man along his
+     * facing direction (spec §3.3, Plan commit 3g). Tunable constant.
+     */
+    public static final int AMBUSHER_LOOKAHEAD = 3;
 
     private final List<Ghost> ghosts = new ArrayList<>();
 
@@ -102,8 +108,8 @@ public class GhostManager {
     /**
      * Update all ghosts by dt seconds.
      * <p>
-     * Commit 3f: HUNTER AI implemented; AMBUSHER and PATROLLER remain
-     * static placeholders until commits 3g and 3h.
+     * Commit 3f: HUNTER AI. Commit 3g: AMBUSHER AI.
+     * PATROLLER remains a static placeholder until commit 3h.
      *
      * @param dt     elapsed seconds
      * @param maze   maze model (for wall checks + pathfinding)
@@ -116,11 +122,95 @@ public class GhostManager {
         Point pac = new Point(pacCol, pacRow);
         for (Ghost g : ghosts) {
             if (!g.alive() || !g.moving()) continue;
-            if (g.behavior() == Ghost.Behavior.HUNTER) {
-                tickHunter(g, dt, maze, pac);
+            switch (g.behavior()) {
+                case HUNTER:
+                    tickHunter(g, dt, maze, pac);
+                    break;
+                case AMBUSHER:
+                    tickAmbusher(g, dt, maze, pac, pacFacing);
+                    break;
+                case PATROLLER:
+                    // commit 3h: no movement yet.
+                    break;
             }
-            // AMBUSHER (3g) and PATROLLER (3h): no movement yet.
         }
+    }
+
+    /**
+     * Ambusher AI (commit 3g, spec §3.3): predict where Pac-Man
+     * <em>will be</em> and take the quickest route to that predicted
+     * tile rather than his present tile.
+     * <p>
+     * Prediction: Pac-Man's current tile projected {@link #AMBUSHER_LOOKAHEAD}
+     * tiles along his {@code facing} direction, clamped at walls. If Pac-Man
+     * is stopped ({@code facing == null}) the predicted tile is simply his
+     * current tile (no information to project from).
+     * <p>
+     * At every tile center the ghost re-plans via {@link Maze#pathNextStep}
+     * toward the predicted tile and sets its heading to the first step —
+     * the same optimal-convergence mechanism the Hunter uses (commit 3f),
+     * only aimed at a different target. Sub-tile motion mirrors the
+     * Hunter's advance loop.
+     */
+    private void tickAmbusher(Ghost g, double dt, Maze maze, Point pac, Direction pacFacing) {
+        Direction facing = g.facing();
+
+        // ── At (or near) a tile center: (re)plan toward predicted tile ──
+        if (g.isAtTileCenter()) {
+            Point predicted = predictPacManTile(maze, pac, pacFacing);
+            facing = directionTo(g, predicted); // null == on target / no route
+            if (facing == null) {
+                g.setFacing(null);
+                return; // hold position
+            }
+            g.setFacing(facing);
+        }
+        if (facing == null) return;
+
+        // ── Advance along facing, snapping across tile centers ─────────
+        double p = g.progress() + g.speedTiles() * dt;
+        while (p >= 1.0) {
+            int nc = g.tileCol(), nr = g.tileRow();
+            switch (facing) {
+                case UP:    nr--; break;
+                case DOWN:  nr++; break;
+                case LEFT:  nc--; break;
+                case RIGHT: nc++; break;
+            }
+            g.setTile(nc, nr);
+            p -= 1.0;
+            if (!maze.canMove(nc, nr, facing)) {
+                g.setProgress(0.0);
+                g.setFacing(null);
+                return;
+            }
+        }
+        g.setProgress(p);
+    }
+
+    /**
+     * Pac-Man's predicted tile: his current tile projected
+     * {@link #AMBUSHER_LOOKAHEAD} tiles along {@code pacFacing}, clamped
+     * at walls (spec §3.3). A null facing (stopped Pac-Man) yields his
+     * current tile. The clamp stops at the first wall in the line, so
+     * the prediction never lands on or beyond a wall.
+     */
+    public static Point predictPacManTile(Maze maze, Point pac, Direction pacFacing) {
+        if (pacFacing == null) return pac;
+        int c = pac.col, r = pac.row;
+        for (int i = 0; i < AMBUSHER_LOOKAHEAD; i++) {
+            int nc = c, nr = r;
+            switch (pacFacing) {
+                case UP:    nr--; break;
+                case DOWN:  nr++; break;
+                case LEFT:  nc--; break;
+                case RIGHT: nc++; break;
+            }
+            if (!maze.isFloor(nc, nr)) break; // clamped at wall
+            c = nc;
+            r = nr;
+        }
+        return new Point(c, r);
     }
 
     /**

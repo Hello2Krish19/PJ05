@@ -64,7 +64,7 @@ public class GameLogic {
         if (state == GameState.STAGE1) {
             tickPacMan(dt);
             tickPellets();
-            // Commit 3f: Hunter AI active; Ambusher (3g) / Patroller (3h) still static.
+            // Commits 3f/3g: Hunter + Ambusher AI active; Patroller (3h) still static.
             ghosts.updateAll(dt, maze,
                     pacMan.tileCol(), pacMan.tileRow(), pacMan.facing());
         }

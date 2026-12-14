@@ -195,7 +195,7 @@ public class HunterTest {
         check("facing null (idle on target)", h.facing() == null);
     }
 
-    /** In commit 3f only HUNTER moves; Ambusher and Patroller are static. */
+    /** In commit 3g HUNTER and AMBUSHER move; only Patroller is static (3h). */
     static void testNonHuntersUnaffected(Maze maze) {
         System.out.println("--- testNonHuntersUnaffected ---");
         GhostManager mgr = new GhostManager();
@@ -203,9 +203,9 @@ public class HunterTest {
         Ghost amb = mgr.ghosts().get(mgr.indexOfBehavior(Ghost.Behavior.AMBUSHER));
         Ghost pat = mgr.ghosts().get(mgr.indexOfBehavior(Ghost.Behavior.PATROLLER));
         for (int i = 0; i < 300; i++) mgr.updateAll(DT, maze, 8, 11, Direction.DOWN);
-        check("ambusher still at (8,1), facing null",
-                amb.tileCol() == 8 && amb.tileRow() == 1 && amb.facing() == null);
-        check("patroller still at (11,1), facing null",
+        check("ambusher moved off (8,1) (commit 3g AI active)",
+                amb.tileCol() != 8 || amb.tileRow() != 1 || amb.progress() > 0);
+        check("patroller still at (11,1), facing null (static until 3h)",
                 pat.tileCol() == 11 && pat.tileRow() == 1 && pat.facing() == null);
         Ghost hun = mgr.ghosts().get(mgr.indexOfBehavior(Ghost.Behavior.HUNTER));
         check("hunter moved off (5,1)", hun.tileCol() != 5 || hun.tileRow() != 1 || hun.progress() > 0);
