@@ -8,6 +8,7 @@ import java.awt.Color;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Random;
 
 /**
  * Manages the list of ghosts (Plan.md commit 3d, spec §3.2).
@@ -18,9 +19,12 @@ import java.util.List;
  * no ghost–ghost collision is ever tested.
  * <p>
  * Commit 3d: spawn + rendering access. Commit 3f: Hunter AI.
- * Commit 3g: Ambusher AI. Patroller (3h) remains static until its commit.
+ * Commit 3g: Ambusher AI. Commit 3h: Patroller AI.
  */
 public class GhostManager {
+
+    /** RNG for Patroller random-wander choices (commit 3h). */
+    private final Random rng = new Random();
 
     /**
      * Number of tiles the Ambusher projects ahead of Pac-Man along his
@@ -108,8 +112,7 @@ public class GhostManager {
     /**
      * Update all ghosts by dt seconds.
      * <p>
-     * Commit 3f: HUNTER AI. Commit 3g: AMBUSHER AI.
-     * PATROLLER remains a static placeholder until commit 3h.
+     * Commit 3f: HUNTER AI. Commit 3g: AMBUSHER AI. Commit 3h: PATROLLER AI.
      *
      * @param dt     elapsed seconds
      * @param maze   maze model (for wall checks + pathfinding)
@@ -130,7 +133,7 @@ public class GhostManager {
                     tickAmbusher(g, dt, maze, pac, pacFacing);
                     break;
                 case PATROLLER:
-                    // commit 3h: no movement yet.
+                    tickPatroller(g, dt, maze);
                     break;
             }
         }
@@ -281,5 +284,106 @@ public class GhostManager {
         if (r2 == r1 + 1) return Direction.DOWN;
         if (r2 == r1 - 1) return Direction.UP;
         return null;
+    }
+
+    // ── Patroller AI (commit 3h) ────────────────────────────────────
+/**
+ * Patroller AI (commit 3h, spec §3.3): wanders the maze randomly,
+ * never targeting Pac-Man.
+ * <p>
+ * At every tile center, the ghost randomly selects a valid direction.
+ * If the ghost arrived moving and multiple directions are available,
+ * the reversal of its arrival direction is excluded.
+ * In a dead end, reversal is allowed because there is no alternative.
+ * <p>
+ * Like the Hunter and Ambusher, the Patroller re-picks its direction
+ * at the top of each tick while {@code isAtTileCenter()} is true.
+ * This can result in multiple random choices near a tile center,
+ * which is acceptable for random wandering.
+ * <p>
+ * Sub-tile motion mirrors the Hunter's advance loop.
+ */
+    private void tickPatroller(Ghost g, double dt, Maze maze) {
+    Direction facing = g.facing();
+
+    // Re-pick direction at each tile center.
+    if (g.isAtTileCenter()) {
+        facing = pickPatrolDirection(g, maze, facing);
+
+        if (facing == null) {
+            g.setFacing(null);
+            return;
+        }
+
+        g.setFacing(facing);
+    }
+
+    if (facing == null) return;
+
+    // Advance along facing, snapping across tile centers.
+    double p = g.progress() + g.speedTiles() * dt;
+    while (p >= 1.0) {
+        int nc = g.tileCol(), nr = g.tileRow();
+
+        switch (facing) {
+            case UP:    nr--; break;
+            case DOWN:  nr++; break;
+            case LEFT:  nc--; break;
+            case RIGHT: nc++; break;
+        }
+
+        g.setTile(nc, nr);
+        p -= 1.0;
+
+        if (!maze.canMove(nc, nr, facing)) {
+            g.setProgress(0.0);
+            g.setFacing(null);
+            return;
+        }
+    }
+
+    g.setProgress(p);
+}
+
+    /**
+     * Choose a random patrol direction for the ghost at its current tile.
+     * <p>
+     * Gathers all floor-neighbor directions. If the ghost arrived moving
+     * ({@code arrival != null}) and there are 2+ options, the reversal of
+     * {@code arrival} is excluded (spec §3.3 wander rule). Returns a random
+     * direction from the remaining options, or {@code null} if the tile has
+     * no floor neighbor (cannot occur in the fully-connected Stage 1 maze).
+     *
+     * @param arrival the direction the ghost was traveling to reach this
+     *                tile (used to exclude a reversal), or {@code null} when
+     *                the ghost is choosing its first heading (spawn/stop).
+     */
+    private Direction pickPatrolDirection(Ghost g, Maze maze, Direction arrival) {
+        List<Direction> options = new ArrayList<>();
+        for (Direction d : Direction.values()) {
+            if (maze.canMove(g.tileCol(), g.tileRow(), d)) {
+                options.add(d);
+            }
+        }
+        if (options.isEmpty()) return null;
+
+        // Exclude reversal when alternatives exist (spec §3.3 wander rule).
+        if (arrival != null && options.size() > 1) {
+            options.remove(reversalOf(arrival));
+        }
+        if (options.isEmpty()) return null;
+
+        return options.get(rng.nextInt(options.size()));
+    }
+
+    /** The opposite of the given direction. */
+    private static Direction reversalOf(Direction d) {
+        switch (d) {
+            case UP:    return Direction.DOWN;
+            case DOWN:  return Direction.UP;
+            case LEFT:  return Direction.RIGHT;
+            case RIGHT: return Direction.LEFT;
+            default:    return null;
+        }
     }
 }

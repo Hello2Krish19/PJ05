@@ -256,7 +256,7 @@ public class AmbusherTest {
         check("facing null (idle on target)", a.facing() == null);
     }
 
-    /** In commit 3g HUNTER and AMBUSHER move; PATROLLER is still static. */
+    /** In commit 3h all three Stage 1 ghosts move (Hunter 3f, Ambusher 3g, Patroller 3h). */
     static void testNonAmbushersUnaffected(Maze maze) {
         System.out.println("--- testNonAmbushersUnaffected ---");
         GhostManager mgr = new GhostManager();
@@ -267,7 +267,7 @@ public class AmbusherTest {
         for (int i = 0; i < 300; i++) mgr.updateAll(DT, maze, 8, 11, Direction.DOWN);
         check("hunter moved off (5,1)", hun.tileCol() != 5 || hun.tileRow() != 1 || hun.progress() > 0);
         check("ambusher moved off (8,1)", amb.tileCol() != 8 || amb.tileRow() != 1 || amb.progress() > 0);
-        check("patroller still at (11,1), facing null",
-                pat.tileCol() == 11 && pat.tileRow() == 1 && pat.facing() == null);
+        check("patroller moved off (11,1) (commit 3h AI active)",
+                pat.tileCol() != 11 || pat.tileRow() != 1 || pat.progress() > 0);
     }
 }
