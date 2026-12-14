@@ -29,6 +29,7 @@ public class PacManMoveTest {
     static GameLogic newStage1() {
         GameLogic logic = new GameLogic();
         logic.handleStart(); // TITLE -> STAGE1
+        logic.ghosts().clear(); // commit 3i: isolate movement from ghost death/fear
         return logic;
     }
 

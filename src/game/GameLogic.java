@@ -1,6 +1,7 @@
 package game;
 
 import game.pacman.PacMan;
+import game.ghosts.Ghost;
 import game.ghosts.GhostManager;
 
 /**
@@ -21,6 +22,12 @@ public class GameLogic {
     // ── Commit 3d: ghost trio (Hunter/Ambusher/Patroller, spec §3.2) ────
     private GhostManager ghosts;
 
+    // ── Commit 3i: Stage 1 fear + death (spec §14.1 / §3.4) ────────────
+    /** Base fear rate (fear units/sec at proximity 1); tunable (spec §14.1). */
+    private static final double BASE_FEAR_RATE = 15.0;
+    /** Continuous fear accumulator, displayed as int 0–100 (spec §14.1). */
+    private double fearValue;
+
     public GameLogic() {
         reset();
     }
@@ -36,6 +43,7 @@ public class GameLogic {
         pacMan = new PacMan(); // spawns at (8, 11) — lower-center (spec §12.1)
         ghosts = new GhostManager();
         ghosts.spawnStage1Ghosts(); // 3 ghosts in upper-center (spec §12.1)
+        fearValue = 0; // commit 3i
     }
 
     /** The maze model, used by both rendering and (later) gameplay logic. */
@@ -62,14 +70,81 @@ public class GameLogic {
     public void tick(double dt) {
         elapsed += dt;
         if (state == GameState.STAGE1) {
-            tickPacMan(dt);
-            tickPellets();
-            // Commits 3f/3g: Hunter + Ambusher AI active; Patroller (3h) still static.
-            ghosts.updateAll(dt, maze,
-                    pacMan.tileCol(), pacMan.tileRow(), pacMan.facing());
+            tickStage1(dt);
         }
-        // Per-phase gameplay timers (fear, guilt, sub-phase clocks) update hud
-        // here in later commits.
+        // STAGE2 / Final Sequence ticks arrive in Phases 4–5.
+    }
+
+    /**
+     * Commit 3i: one full Stage 1 tick (spec §11.4 ordering):
+     * update positions → update fear HUD → check collision → phase transition.
+     */
+    private void tickStage1(double dt) {
+        tickPacMan(dt);
+        ghosts.updateAll(dt, maze, pacMan.tileCol(), pacMan.tileRow(), pacMan.facing());
+        tickFear(dt);
+        if (checkGhostCollision()) {
+            state = GameState.DEATH; // spec §3.4: ghost contact kills Pac-Man
+            return;
+        }
+        tickPellets(); // spec §3.5: all pellets collected → STAGE2
+    }
+
+    /**
+     * Commit 3i: Stage 1 fear (spec §14.1). Fear rises in inverse proportion to
+     * the distance to the nearest alive ghost:
+     * <pre>
+     *   proximity = 1 / (1 + distToNearestGhost)
+     *   fear     += proximity * BASE_FEAR_RATE * dt     (clamped 0–100)
+     * </pre>
+     * {@code distToNearestGhost} is the Euclidean tile separation between the
+     * Pac-Man and ghost pixel centers. A {@code double} accumulator
+     * ({@link #fearValue}) carries the fractional part so small per-frame
+     * increments are not lost to int truncation.
+     */
+    private void tickFear(double dt) {
+        double minDist = Double.MAX_VALUE;
+        double px = pacMan.pixelX(0), py = pacMan.pixelY(0);
+        for (Ghost g : ghosts.ghosts()) {
+            if (!g.alive()) continue;
+            double dx = px - g.pixelX(0);
+            double dy = py - g.pixelY(0);
+            double d = Math.sqrt(dx * dx + dy * dy) / Maze.TILE;
+            if (d < minDist) minDist = d;
+        }
+        if (minDist == Double.MAX_VALUE) return; // no alive ghosts
+        double proximity = 1.0 / (1.0 + minDist);
+        fearValue += proximity * BASE_FEAR_RATE * dt;
+        if (fearValue < 0) fearValue = 0;
+        if (fearValue > 100) fearValue = 100;
+        hud.fear = (int) fearValue;
+    }
+
+    /**
+     * Commit 3i: Stage 1 death condition (spec §3.4). Returns true when
+     * Pac-Man's bounding box overlaps any alive ghost's bounding box.
+     * <p>
+     * Box sizes match the rendered sprite sizes (commits 3b/3d): Pac-Man and a
+     * normal ghost are {@code TILE - 4} px, a small ghost {@code TILE - 10} px.
+     * Overlap is tested as axis-aligned bounding-box intersection, so two
+     * entities a full tile apart (26 px center-to-center) do NOT collide
+     * (26 > 22 = combined half-widths), while co-located ones do.
+     */
+    private boolean checkGhostCollision() {
+        double pacHalf = (Maze.TILE - 4) / 2.0;
+        double px = pacMan.pixelX(0), py = pacMan.pixelY(0);
+        for (Ghost g : ghosts.ghosts()) {
+            if (!g.alive()) continue;
+            double gSize = g.small() ? (Maze.TILE - 10) : (Maze.TILE - 4);
+            double gHalf = gSize / 2.0;
+            double dx = px - g.pixelX(0);
+            double dy = py - g.pixelY(0);
+            if (Math.abs(dx) < (pacHalf + gHalf)
+                    && Math.abs(dy) < (pacHalf + gHalf)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -207,7 +282,7 @@ public class GameLogic {
     public void handleStart() {
         if (state == GameState.TITLE) {
             state = GameState.STAGE1;
-            hud.objective = "Collect all pellets"; // set in commit 2c; refined in 3i
+            hud.objective = "Collect all pellets"; // commit 3i (spec §6.3)
         }
     }
 

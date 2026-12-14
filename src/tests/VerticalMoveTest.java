@@ -40,6 +40,7 @@ public class VerticalMoveTest {
         {
             GameLogic gl = new GameLogic();
             gl.handleStart(); // -> STAGE1, spawn (8,11)
+            gl.ghosts().clear(); // commit 3i: isolate movement from ghost death
             gl.handleDirection(Direction.UP);
             tick(gl, 1.0);
             check("W from spawn (8,11): row stays 11 (wall above)",
@@ -52,6 +53,7 @@ public class VerticalMoveTest {
         {
             GameLogic gl = new GameLogic();
             gl.handleStart();
+            gl.ghosts().clear(); // commit 3i: isolate movement from ghost death
             // Move RIGHT and buffer UP while approaching col 11 (corridor).
             gl.handleDirection(Direction.RIGHT);
             gl.handleDirection(Direction.UP); // buffer: turn at next open center
@@ -65,6 +67,7 @@ public class VerticalMoveTest {
         {
             GameLogic gl = new GameLogic();
             gl.handleStart();
+            gl.ghosts().clear(); // commit 3i: isolate movement from ghost death
             // Move LEFT and buffer UP while approaching col 7 (corridor).
             gl.handleDirection(Direction.LEFT);
             gl.handleDirection(Direction.UP);
@@ -78,6 +81,7 @@ public class VerticalMoveTest {
         {
             GameLogic gl = new GameLogic();
             gl.handleStart();
+            gl.ghosts().clear(); // commit 3i: isolate movement from ghost death
             // First climb up col 11, then come back DOWN.
             gl.handleDirection(Direction.RIGHT);
             gl.handleDirection(Direction.UP);
@@ -94,6 +98,7 @@ public class VerticalMoveTest {
         {
             GameLogic gl = new GameLogic();
             gl.handleStart();
+            gl.ghosts().clear(); // commit 3i: isolate movement from ghost death
             // Reach col 11, go up, then travel several rows up the corridor.
             gl.handleDirection(Direction.RIGHT);
             gl.handleDirection(Direction.UP);

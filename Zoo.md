@@ -1,4 +1,4 @@
-# Zoo.md — Phase 3 in progress (commits 1a–3h done)
+# Zoo.md — Phase 3 complete (commits 1a–3i done)
 
 ## What exists
 
@@ -17,7 +17,7 @@
 | `src/game/Point.java` | Immutable `(col, row)` tile coordinate; proper `equals`/`hashCode`/`toString` |
 | `src/game/Maze.java` | Tile-grid model; `WALL=0`/`FLOOR=1`/`TILE=26` constants; Stage 1 layout (17×13, 99 floor tiles); pellet overlay `boolean[][]` (one per floor tile); accessors `cols()`, `rows()`, `isWall`, `isFloor`, `inBounds`, `tile`, `floorTiles()`, `floorCount()`, `canMove`, `randomFloorTile(Random)`, `pathNextStep(from, to)` (commit 3e BFS), `pixelWidth()`, `pixelHeight()`, `hasPellet(c,r)`, `totalPelletCount()`, `pelletCount()`, `removePellet(c,r)`, `reset()` (restores pellets) |
 | `src/game/HudModel.java` | Pure data: `int pellets`, `int fear`, `int guilt`, `String objective`, `boolean showGuilt`; `reset()` zeroes all fields |
-| `src/game/GameLogic.java` | Pure (no Swing): `state`, `elapsed`, `lastDirection`, `maze`, `hud`, `pacMan`, `ghosts`; `tick(dt)` (calls `tickPacMan` + `tickPellets` + `ghosts.updateAll` for STAGE1), `handleStart()`, `handleDirection(d)`, `handleRestart()`, `maze()`, `hud()`, `pacMan()`, `ghosts()`, `setState(s)` |
+| `src/game/GameLogic.java` | Pure (no Swing): `state`, `elapsed`, `lastDirection`, `maze`, `hud`, `pacMan`, `ghosts`, `fearValue` (commit 3i); `tick(dt)` (STAGE1 → `tickStage1`: `tickPacMan` + `ghosts.updateAll` + `tickFear` + `checkGhostCollision`→DEATH + `tickPellets`), `handleStart()`, `handleDirection(d)`, `handleRestart()`, `maze()`, `hud()`, `pacMan()`, `ghosts()`, `setState(s)` |
 | `src/tests/PacManMoveTest.java` | Headless movement verification (commit 3a): 13 tests for spawn, move, wall-block, reversal, cornering |
 | `src/tests/VerticalMoveTest.java` | Regression test for vertical cornering fix: 8 tests (W/S from spawn blocked, approach col 7/11 + buffer UP, reverse DOWN, corridor travel) |
 | `src/tests/PelletTest.java` | Headless pellet verification (commit 3c): 25 tests for placement, collection, counter, STAGE1→STAGE2 transition, maze reset, full restart |
@@ -26,6 +26,7 @@
 | `src/tests/HunterTest.java` | Headless Hunter AI verification (commit 3f): 21 tests for first-step legality, optimal convergence vs BFS on 7 spawn/target pairs, dead-end recovery, tracking a moving Pac-Man, hold-on-target, non-Hunter isolation, wall-spawn rejection. Updated in 3g to expect the Ambusher to move; updated again in 3h to expect the Patroller to move (all three ghosts now active). |
 | `src/tests/AmbusherTest.java` | Headless Ambusher AI verification (commit 3g): 30 tests for prediction projection (full + clamped at walls, never on a wall tile), stopped-Pac-Man fallback, first-step legality, prediction-not-current discriminating case, optimal convergence vs BFS on 6 spawn/pac pairs, tracking a moving Pac-Man to its final predicted tile, hold-on-prediction, three-ghosts-active isolation (updated in 3h to expect the Patroller to move) |
 | `src/tests/PatrollerTest.java` | Headless Patroller AI verification (commit 3h): 13 tests for spawn-start, first-step legality (lateral at walled row 1), no-reversal-when-alternatives-exist (deterministic forced case at (8,11)), reversal-in-dead-end (forced case at (1,1)), long-run wander stays on floor, all-three-ghosts-move isolation |
+| `src/tests/Stage1Test.java` | Headless Stage 1 verification (commit 3i): 22 tests for spawn separation, objective text, fear zero-with-no-ghosts, fear increase with ghosts present, fear clamp at 100, collision death (same tile), no-collision (tiles apart), restart resets fear/state, death freezes fear+state |
 
 ## Key implementation decisions (read before continuing)
 
@@ -111,6 +112,16 @@
 - In a dead end (only 1 valid direction) the ghost takes it even if it is a reversal — no alternative exists.
 - Verified: 13/13 headless tests pass (`tests/PatrollerTest.java`) — spawn-start, first-step legality (lateral at walled row 1), no-reversal-when-alternatives-exist (deterministic forced case at (8,11) → continues LEFT), reversal-in-dead-end (forced case at (1,1) → RIGHT), long-run wander stays on floor, all-three-ghosts-move isolation.
 
+**Stage 1 spawn, fear proximity, death (commit 3i):**
+- `GameLogic.tickStage1(dt)` (new, called for STAGE1) reorders the tick per spec §11.4: `tickPacMan` → `ghosts.updateAll` → `tickFear` → `checkGhostCollision` → `tickPellets`. On collision, state = DEATH and the tick returns early (pellets not checked that frame).
+- **Fear (spec §14.1):** `proximity = 1/(1 + distToNearestAliveGhost)` where dist is Euclidean in *tile units* (pixel-center distance ÷ `Maze.TILE`); `fearValue += proximity * BASE_FEAR_RATE * dt` with `BASE_FEAR_RATE = 15.0`. A ghost on top (dist 0, proximity 1) fills the bar in ~1.5 s; ~2 tiles out (proximity 1/3) takes ~20 s. `fearValue` is a `double` accumulator (fractional carry) so small per-frame increments aren't lost to int truncation; `hud.fear` = clamped int 0–100. Reset to 0 in `GameLogic.reset()`.
+- **Death (spec §3.4):** AABB overlap between Pac-Man's and each alive ghost's bounding boxes. Box sizes match the rendered sprites: Pac-Man and normal ghosts `TILE - 4` = 22 px, small ghosts `TILE - 10` = 16 px. Entities one full tile apart (26 px center-to-center) do NOT collide (26 > 22 = combined half-widths); co-located ones do. `pixelX(0)`/`pixelY(0)` used (translation-invariant, origin cancels in the difference).
+- **Spawn + objective** were already in place from 3c/3d: Pac-Man (8,11), ghosts (5,1)/(8,1)/(11,1) at 2.5 tiles/s, `hud.objective = "Collect all pellets"` on `handleStart()`.
+- **Test isolation:** `PacManMoveTest.newStage1()` and each `VerticalMoveTest` block now call `logic.ghosts().clear()` after `handleStart()` — with live ghosts, the Hunter/Ambusher converge on stationary Pac-Man in ~2.8–4.5 s and would turn long movement runs into DEATH (the new, correct behavior). Movement tests stay deterministic; Stage 1 behavior with ghosts is covered by `Stage1Test`.
+- **Pinning gotcha (Stage1Test):** a ghost at/near a tile center re-picks its heading the next tick, so `setFacing(null)` only holds ~1–2 ticks (bounded creep ≤ ~0.1–0.2 tiles). Pinned-ghost tests place the ghost ≥2 tiles away so the creep can never reach the 22 px overlap threshold.
+- Verified: 22/22 headless tests pass (`tests/Stage1Test.java`) — spawn separation, objective, fear zero/no-ghosts, fear increase, fear clamp 100, same-tile death, no-collision-when-apart, restart clears fear+state, death freezes fear+state.
+- **All 182 headless tests pass** (22 Stage1 + 13 Patroller + 30 Ambusher + 21 Hunter + 27 Ghost + 25 Pellet + 23 Path + 13 PacManMove + 8 VerticalMove).
+
 **`FontLoader` variants derive from a cached static base on each call** (not themselves cached); `registerFont` only for loaded TTFs, never the fallback.
 
 **`SpriteRenderer` is stateless** — all methods take their data as parameters. No fields beyond constants. This makes it trivially reusable across phases and testable in isolation.
@@ -195,11 +206,18 @@
 - All 13 existing headless tests still pass.
 
 
-## Next up: Phase 3 — Stage 1 (commit 3i)
+## Next up: Phase 4 — Stage 2 (commit 4a)
 
-### Commit 3i — Stage 1 spawn, fear proximity, death
-- Spawn 1 Hunter (red), 1 Ambusher (pink), 1 Patroller (cyan) in upper-center row 1, well separated. Speed `2.5 tiles/s`.
-- Fear for STAGE1 (spec §14.1): `proximity = 1/(1+distToNearestGhost)`, `fear += proximity*baseFearRate*dt`, clamped 0–100.
-- Collision: Pac-Man pixel box overlaps ghost box → `state = DEATH`.
-- Set `hud.objective = "Collect all pellets"` (replace the placeholder set in 2c).
-- **Verify**: full Stage 1 playable — collect all → STAGE2 stub; touched → DEATH; R restarts.
+### Commit 4a — Stage 2 entry: red + faster Pac-Man
+- `startStage2()`: on STAGE1 completion, Pac-Man `color = RED`, `speedTiles = 4.5`, reset Pac-Man to lower-center spawn.
+- Objective text → "Make them pay."
+- **Verify**: entering STAGE2 turns Pac-Man red and noticeably faster.
+
+## Done (Phase 3)
+
+### Commit 3i — Stage 1 spawn, fear proximity, death ✅
+- `GameLogic`: `tickStage1(dt)` per spec §11.4 ordering (Pac-Man → ghosts → fear → collision → pellets); `tickFear(dt)` (proximity model, `BASE_FEAR_RATE = 15.0`, `fearValue` double accumulator, clamp 0–100); `checkGhostCollision()` (AABB, sprite-matched box sizes). `reset()` zeroes `fearValue`.
+- `src/tests/Stage1Test.java`: 22 headless checks — spawn separation, objective, fear zero/no-ghosts, fear increase, fear clamp 100, same-tile death, no-collision-when-apart, restart, death freeze.
+- `PacManMoveTest`/`VerticalMoveTest`: ghosts cleared after start (isolate movement from the new death behavior).
+- All 182 headless tests pass (22 Stage1 + 13 Patroller + 30 Ambusher + 21 Hunter + 27 Ghost + 25 Pellet + 23 Path + 13 PacManMove + 8 VerticalMove).
+- **Full Stage 1 is now playable end to end**: collect all 99 pellets → STAGE2 stub; ghost contact → DEATH screen; R restarts cleanly. Phase 3 complete.
