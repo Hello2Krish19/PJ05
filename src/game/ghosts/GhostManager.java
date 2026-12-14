@@ -32,6 +32,14 @@ public class GhostManager {
      */
     public static final int AMBUSHER_LOOKAHEAD = 3;
 
+    /**
+     * Minimum speed fraction at zero distance (commit 3j, spec §13.3).
+     * At distance d (tile units) a ghost moves at
+     * {@code base × (SLOW_FLOOR + (1 - SLOW_FLOOR) × d / (1 + d))}:
+     * 30% of base when touching Pac-Man, ≈full base once a few tiles away.
+     */
+    public static final double SLOW_FLOOR = 0.3;
+
     private final List<Ghost> ghosts = new ArrayList<>();
 
     // ── Spawning ────────────────────────────────────────────────────
@@ -113,29 +121,76 @@ public class GhostManager {
      * Update all ghosts by dt seconds.
      * <p>
      * Commit 3f: HUNTER AI. Commit 3g: AMBUSHER AI. Commit 3h: PATROLLER AI.
+     * Commit 3j: proximity slowdown — each ghost's effective speed is scaled
+     * down as it approaches Pac-Man (spec §13.3), derived from the base speed
+     * so Stage 2 kill-scaling (spec §13.2) keeps working on the base.
      *
      * @param dt     elapsed seconds
      * @param maze   maze model (for wall checks + pathfinding)
      * @param pacCol Pac-Man's current tile column (for AI targeting)
      * @param pacRow Pac-Man's current tile row
      * @param pacFacing Pac-Man's current facing (for Ambusher prediction, commit 3g)
+     * @param pacPx    Pac-Man's pixel x (commit 3j proximity distance)
+     * @param pacPy    Pac-Man's pixel y
      */
-    public void updateAll(double dt, Maze maze, int pacCol, int pacRow, game.Direction pacFacing) {
+    public void updateAll(double dt, Maze maze, int pacCol, int pacRow,
+                           game.Direction pacFacing, double pacPx, double pacPy) {
         this.mazeRef = maze;
         Point pac = new Point(pacCol, pacRow);
         for (Ghost g : ghosts) {
             if (!g.alive() || !g.moving()) continue;
-            switch (g.behavior()) {
-                case HUNTER:
-                    tickHunter(g, dt, maze, pac);
-                    break;
-                case AMBUSHER:
-                    tickAmbusher(g, dt, maze, pac, pacFacing);
-                    break;
-                case PATROLLER:
-                    tickPatroller(g, dt, maze);
-                    break;
-            }
+            g.setEffectiveSpeed(proximitySpeed(g.baseSpeedTiles(), pacPx, pacPy, g));
+            dispatch(g, dt, maze, pac, pacFacing);
+        }
+    }
+
+    /**
+     * Commit 3j (spec §13.3): effective speed for a ghost at the given pixel
+     * distance from Pac-Man. Full base speed at distance, reduced toward
+     * {@code base × SLOW_FLOOR} as the ghost approaches:
+     * <pre>
+     *   factor = SLOW_FLOOR + (1 - SLOW_FLOOR) × d / (1 + d)      (d in tiles)
+     * </pre>
+     * {@code d} comes from the ghost's and Pac-Man's pixel centers (origin
+     * cancels in the difference, so callers may pass origin-0 pixels).
+     */
+    public static double proximitySpeed(double base, double pacPx, double pacPy, Ghost g) {
+        double dx = g.pixelX(0) - pacPx;
+        double dy = g.pixelY(0) - pacPy;
+        double d = Math.sqrt(dx * dx + dy * dy) / Maze.TILE;
+        double factor = SLOW_FLOOR + (1.0 - SLOW_FLOOR) * d / (1.0 + d);
+        return base * factor;
+    }
+
+    /**
+     * Backward-compatible updateAll for AI tests (pre-commit 3j): no pixel
+     * positions are supplied, so proximity slowdown is skipped and every
+     * ghost moves at its base speed. Production ticks use the
+     * 7-argument overload from {@code GameLogic}.
+     */
+    public void updateAll(double dt, Maze maze, int pacCol, int pacRow,
+                           game.Direction pacFacing) {
+        this.mazeRef = maze;
+        Point pac = new Point(pacCol, pacRow);
+        for (Ghost g : ghosts) {
+            if (!g.alive() || !g.moving()) continue;
+            g.setEffectiveSpeed(g.baseSpeedTiles());
+            dispatch(g, dt, maze, pac, pacFacing);
+        }
+    }
+
+    /** Behavior dispatch shared by both updateAll overloads. */
+    private void dispatch(Ghost g, double dt, Maze maze, Point pac, game.Direction pacFacing) {
+        switch (g.behavior()) {
+            case HUNTER:
+                tickHunter(g, dt, maze, pac);
+                break;
+            case AMBUSHER:
+                tickAmbusher(g, dt, maze, pac, pacFacing);
+                break;
+            case PATROLLER:
+                tickPatroller(g, dt, maze);
+                break;
         }
     }
 

@@ -199,10 +199,29 @@ Swing so it stays testable per spec §11.1.
   well separated from Pac-Man (spec §12.1). Speed `2.5 tiles/s` (spec §13.1).
 - Implement Fear for STAGE1 (spec §14.1): `proximity = 1/(1+distToNearestGhost)`,
   `fear += proximity*baseFearRate` per tick, clamped 0–100.
+  (Superseded by commit 3j: fear is unbounded above.)
 - Collision: Pac-Man pixel box overlaps a ghost box → `state = DEATH` (spec §3.4).
 - Objective text set to "Collect all pellets".
 - **Verify**: full Stage 1 is playable end to end — collect all → (stub) advance;
   touched → DEATH screen; R restarts cleanly.
+
+### Commit 3j — Proximity speed modulation + unbounded fear
+- Add `baseSpeedTiles` to `PacMan` and `Ghost` (spec §13.3): the base is re-tuned
+  only by `setSpeedTiles` (Stage 2 kill-scaling); a new `setEffectiveSpeed` holds
+  the per-tick modulated value the advance loops consume.
+- `GhostManager`: new 7-arg `updateAll(dt, maze, pacCol, pacRow, pacFacing, pacPx,
+  pacPy)` applies per tick
+  `ghostSpd = base × (SLOW_FLOOR + (1−SLOW_FLOOR)·d/(1+d))`, `SLOW_FLOOR = 0.3`;
+  5-arg compat overload keeps the AI unit tests at base speed.
+- `GameLogic`: `applyProximitySpeeds()` sets
+  `pacSpd = base × (1 + PAC_BOOST/(1+d))`, `PAC_BOOST = 1.0` (up to 2× at d=0).
+- Fear (spec §14.1/§14.2): the 100 clamp is removed — fear is unbounded above,
+  floored at 0; Stage 2 will drop `totalFearAtStageStart/9` per kill (9 kills → 0).
+- `PelletTest`: `ghosts().clear()` in the two exact-timing tests (boost would
+  break the 1-tile-per-`tick(1/3 s)` assumption).
+- **Verify**: `Stage1Test` — `testFearUnbounded` (25 s @ 2 tiles → >100),
+  `testProximitySpeedFormula` (pure math), `testProximitySpeedInGame` (one tick:
+  pac 4.0, ghost 23/12, bases untouched).
 
 ---
 
@@ -210,7 +229,8 @@ Swing so it stays testable per spec §11.1.
 
 ### Commit 4a — Stage 2 entry: red + faster Pac-Man
 - On STAGE1 completion, `startStage2()`: Pac-Man `color = RED`,
-  `speedTiles = 4.5` (spec §4.2 / §13.1), reset Pac-Man to lower-center spawn.
+  `baseSpeedTiles = 4.5` (spec §4.2 / §13.1; proximity modulation §13.3 applies
+  on top each tick), reset Pac-Man to lower-center spawn.
 - Objective text → "Make them pay." (spec §4.1).
 - **Verify**: entering STAGE2 turns Pac-Man red and noticeably faster.
 
@@ -219,8 +239,8 @@ Swing so it stays testable per spec §11.1.
   Group B (magenta, AMBUSHER), Group C (lime, PATROLLER); each small ghost is
   ~half tile size for render and collision (spec §4.3).
 - Arrange three **adjacent groups** in the upper-center region.
-- All start `moving=false` (Idle Phase, spec §4.4.1). Fear initialized to **100**
-  and `hud.showGuilt=false`.
+- All start `moving=false` (Idle Phase, spec §4.4.1). Fear carries over from
+  Stage 1 (unbounded, commit 3j) and `hud.showGuilt=false`.
 - **Verify**: 9 ghosts (6 normal, 3 small, three distinct group colors) sit still.
 
 ### Commit 4c — Contact kills ghost + activation + speed scaling + death record
@@ -230,7 +250,8 @@ Swing so it stays testable per spec §11.1.
   then runs its own group's behavior.
 - Speed scaling on every kill: `speed = min(base + increment*kills, pacSpeed-0.1)`
   (spec §13.2). Pick `base=1.5`, `increment` so 8 kills lands just under 4.4.
-- Fear on each kill: `fear -= 100/9`, clamped at 0 (spec §14.2).
+- Fear on each kill: `fear -= totalFearAtStageStart/9`, clamped at 0
+  (spec §14.2; all nine kills bring fear to exactly 0).
 - Pac-Man **cannot** die in Stage 2 (spec §4.6) — remove STAGE1 death rule here.
 - **Verify**: killing first ghost wakes the rest; ghosts get faster per kill but
   never outrun Pac-Man; Fear ticks down toward 0.
@@ -343,7 +364,7 @@ Swing so it stays testable per spec §11.1.
 |-------|---------|----------|
 | 1 Menu | 1a–1e | Window, font, state machine, title/death/win screens, key-to-start |
 | 2 Stage shell | 2a–2d | Maze model + positioned render, HUD zones, game loop + input |
-| 3 Stage 1 | 3a–3i | Pac-Man anim, pellets, 3 ghost AIs, fear, death |
+| 3 Stage 1 | 3a–3j | Pac-Man anim, pellets, 3 ghost AIs, fear (unbounded), death, proximity speeds |
 | 4 Stage 2 | 4a–4e | Red fast Pac-Man, 9 grouped idle→active ghosts, speed scaling, death record, 5s wait |
 | 5 Final | 5a–5e | Monster reveal, safe-square rounds, pellet restoration, guilt countdown + ending |
 | 6 Polish | 6a–6c | Restart/edge-case sweep, visual tune, README |

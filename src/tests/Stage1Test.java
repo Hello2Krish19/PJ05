@@ -1,19 +1,28 @@
 import game.GameLogic;
 import game.GameState;
 import game.ghosts.Ghost;
+import game.ghosts.GhostManager;
 
 import java.awt.Color;
 
 /**
  * Headless verification of commit 3i: Stage 1 spawn, fear proximity, and
- * death on ghost contact (spec §3.4, §14.1).
+ * death on ghost contact (spec §3.4, §14.1); commit 3j: proximity speed
+ * modulation and unbounded fear (spec §13.3, §14.1).
  *
  * Fear model (spec §14.1):
  *   proximity = 1 / (1 + distToNearestGhost)     (dist in tile units)
- *   fear     += proximity * BASE_FEAR_RATE * dt  (clamped 0-100)
+ *   fear     += proximity * BASE_FEAR_RATE * dt  (unbounded above, commit 3j)
  * With BASE_FEAR_RATE = 15 (GameLogic) a ghost sitting on top of Pac-Man
- * (dist 0, proximity 1) fills the bar in 15/100 s ≈ 1.5 s; a ghost ~2 tiles
- * away (proximity 0.33) fills it in ~20 s.
+ * (dist 0, proximity 1) adds 15/s; a ghost ~2 tiles away (proximity 0.33)
+ * adds ~5/s. Commit 3j removed the old 0-100 clamp: the fear carried into
+ * Stage 2 is divided evenly across the nine ghosts (spec §14.2), so the
+ * total after all kills is exactly 0.
+ *
+ * Speed model (spec §13.3, commit 3j):
+ *   pacSpeed = pacBase × (1 + PAC_BOOST/(1+d))          PAC_BOOST = 1.0
+ *   ghostSpd = ghostBase × (SLOW_FLOOR + (1-SLOW_FLOOR)·d/(1+d))   SLOW_FLOOR = 0.3
+ * where d is the Euclidean tile distance to the nearest ghost / Pac-Man.
  *
  * Death model (spec §3.4):
  *   Pac-Man's and a ghost's axis-aligned bounding boxes overlap -> DEATH.
@@ -47,11 +56,13 @@ public class Stage1Test {
         testObjectiveText();
         testFearZeroWithNoGhosts();
         testFearIncreasesWhenGhostsPresent();
-        testFearClampsAt100();
+        testFearUnbounded();
         testCollisionOnSameTile();
         testNoCollisionOneTileApart();
         testRestartClearsFearAndState();
         testDeathStopsPlay();
+        testProximitySpeedFormula();
+        testProximitySpeedInGame();
 
         System.out.println("\n=== Results: " + passed + " passed, " + failed + " failed ===");
         if (failed > 0) System.exit(1);
@@ -107,14 +118,15 @@ public class Stage1Test {
         check("state still STAGE1 (ghosts too far to reach)", gl.state() == GameState.STAGE1);
     }
 
-    /** Fear clamps at 100 even under sustained proximity. */
-    static void testFearClampsAt100() {
-        System.out.println("--- testFearClampsAt100 ---");
+    /** Fear is unbounded above (commit 3j): 25 s at ~2 tiles passes the old 100 cap. */
+    static void testFearUnbounded() {
+        System.out.println("--- testFearUnbounded ---");
         GameLogic gl = new GameLogic();
         gl.handleStart();
         // Pin a patroller ~2 tiles from Pac-Man (10,11). Its bounded creep keeps
         // it at >= ~1.8 tiles, far beyond the 22 px collision threshold, so this
-        // tests fear saturation without triggering death.
+        // tests fear growth without triggering death.
+        // Expected: proximity ~1/3 x 15/s x 25 s ~ 125 > 100 (old cap).
         gl.ghosts().clear();
         gl.ghosts().spawn(0, 10, 11, Color.RED, Ghost.Behavior.PATROLLER, 2.5);
         for (int i = 0; i < 1500; i++) { // 25 s
@@ -123,7 +135,8 @@ public class Stage1Test {
             if (gl.state() != GameState.STAGE1) break;
         }
         check("state still STAGE1 (no collision)", gl.state() == GameState.STAGE1);
-        check("fear clamped at 100", gl.hud().fear == 100);
+        check("fear exceeds the old 100 cap (unbounded)", gl.hud().fear > 100);
+        check("fear in expected band (110..160)", gl.hud().fear >= 110 && gl.hud().fear <= 160);
     }
 
     /** A ghost on the same tile as Pac-Man triggers DEATH. */
@@ -190,5 +203,44 @@ public class Stage1Test {
         for (int i = 0; i < 60; i++) gl.tick(DT);
         check("fear frozen after death", gl.hud().fear == fearAtDeath);
         check("state remains DEATH", gl.state() == GameState.DEATH);
+    }
+
+    /** Pure formula check: GhostManager.proximitySpeed (spec §13.3). */
+    static void testProximitySpeedFormula() {
+        System.out.println("--- testProximitySpeedFormula ---");
+        // Ghost at (8,1): pixel center (221, 39) with origin 0.
+        Ghost g = new Ghost(0, 8, 1, Color.RED, Ghost.Behavior.PATROLLER, 2.5);
+        // d = 0 (Pac-Man on top of it) -> factor SLOW_FLOOR = 0.3 -> 0.75.
+        double s0 = GhostManager.proximitySpeed(2.5, 221, 39, g);
+        check("d=0 gives SLOW_FLOOR * base (0.75)", Math.abs(s0 - 0.75) < 1e-9);
+        // d = 5 (Pac-Man at py = 169) -> factor 0.3 + 0.7*5/6 = 53/60 -> 53/24 ~ 2.2083.
+        double s5 = GhostManager.proximitySpeed(2.5, 221, 169, g);
+        check("d=5 gives ~2.2083", Math.abs(s5 - 53.0 / 24.0) < 1e-9);
+        check("speed increases with distance", s0 < s5);
+        check("speed never exceeds base", s5 <= 2.5 + 1e-12);
+    }
+
+    /** In-game check: one tick with a ghost 2 tiles away (spec §13.3). */
+    static void testProximitySpeedInGame() {
+        System.out.println("--- testProximitySpeedInGame ---");
+        GameLogic gl = new GameLogic();
+        gl.handleStart();
+        gl.ghosts().clear();
+        gl.ghosts().spawn(0, 10, 11, Color.RED, Ghost.Behavior.PATROLLER, 2.5);
+        gl.tick(DT); // d = 2 tiles
+        check("state still STAGE1", gl.state() == GameState.STAGE1);
+        // Pac-Man: 3.0 * (1 + 1/(1+2)) = 3.0 * 4/3 = 4.0
+        check("pac effective speed > base (boost)",
+                gl.pacMan().speedTiles() > gl.pacMan().baseSpeedTiles());
+        check("pac effective speed ~ 4.0", Math.abs(gl.pacMan().speedTiles() - 4.0) < 1e-9);
+        check("pac base speed untouched (3.0)",
+                Math.abs(gl.pacMan().baseSpeedTiles() - 3.0) < 1e-12);
+        // Ghost: 2.5 * (0.3 + 0.7*2/3) = 2.5 * 23/30 = 23/12 ~ 1.9167
+        Ghost g = gl.ghosts().ghosts().get(0);
+        check("ghost effective speed < base (slowdown)",
+                g.speedTiles() < g.baseSpeedTiles());
+        check("ghost effective speed ~ 1.9167", Math.abs(g.speedTiles() - 23.0 / 12.0) < 1e-9);
+        check("ghost base speed untouched (2.5)",
+                Math.abs(g.baseSpeedTiles() - 2.5) < 1e-12);
     }
 }

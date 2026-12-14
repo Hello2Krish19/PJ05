@@ -44,8 +44,11 @@ public class PacMan {
     /** Last direction pressed by the player (buffered for cornering, spec §8). */
     private Direction desired;
 
-    /** Speed in tiles per second. */
+    /** Speed in tiles per second (effective; modulated by proximity, spec §13.3). */
     private double speedTiles;
+
+    /** Base speed before proximity modulation (commit 3j, spec §13.3). */
+    private double baseSpeedTiles;
 
     // ── Appearance ────────────────────────────────────────────────────
 
@@ -69,6 +72,7 @@ public class PacMan {
         this.progress = 0.0;
         this.facing = null;
         this.desired = null;
+        this.baseSpeedTiles = BASE_SPEED;
         this.speedTiles = BASE_SPEED;
         this.animFrame = 0;
         this.color = Color.YELLOW;
@@ -82,6 +86,7 @@ public class PacMan {
     public Direction facing() { return facing; }
     public Direction desired() { return desired; }
     public double speedTiles() { return speedTiles; }
+    public double baseSpeedTiles() { return baseSpeedTiles; }
     public int animFrame() { return animFrame; }
     public Color color() { return color; }
 
@@ -112,8 +117,18 @@ public class PacMan {
     /** Set the sub-tile progress. */
     public void setProgress(double p) { this.progress = p; }
 
-    /** Set speed (tiles/sec) — changed in Stage 2 (commit 4a). */
-    public void setSpeedTiles(double s) { this.speedTiles = s; }
+    /**
+     * Set the base speed (tiles/sec) — changed in Stage 2 (commit 4a).
+     * Also sets the effective speed; proximity modulation (commit 3j)
+     * overrides the effective speed each tick from this base.
+     */
+    public void setSpeedTiles(double s) {
+        this.baseSpeedTiles = s;
+        this.speedTiles = s;
+    }
+
+    /** Set only the effective speed (commit 3j proximity modulation). */
+    public void setEffectiveSpeed(double s) { this.speedTiles = s; }
 
     /** Set mouth animation frame. */
     public void setAnimFrame(int f) { this.animFrame = f; }

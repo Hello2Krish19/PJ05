@@ -43,8 +43,11 @@ public class Ghost {
     /** Current direction of travel. {@code null} = stopped/idle. */
     private Direction facing;
 
-    /** Speed in tiles per second. */
+    /** Speed in tiles per second (effective; modulated by proximity, spec §13.3). */
     private double speedTiles;
+
+    /** Base speed before proximity modulation (commit 3j, spec §13.3). */
+    private double baseSpeedTiles;
 
     // ── Appearance ──────────────────────────────────────────────────
 
@@ -85,6 +88,7 @@ public class Ghost {
         this.tileRow = row;
         this.progress = 0.0;
         this.facing = null;
+        this.baseSpeedTiles = speedTiles;
         this.speedTiles = speedTiles;
         this.color = color;
         this.small = false;
@@ -101,6 +105,7 @@ public class Ghost {
     public double progress() { return progress; }
     public Direction facing() { return facing; }
     public double speedTiles() { return speedTiles; }
+    public double baseSpeedTiles() { return baseSpeedTiles; }
     public Color color() { return color; }
     public boolean small() { return small; }
     public boolean alive() { return alive; }
@@ -122,7 +127,18 @@ public class Ghost {
 
     public void setProgress(double p) { this.progress = p; }
     public void setFacing(Direction d) { this.facing = d; }
-    public void setSpeedTiles(double s) { this.speedTiles = s; }
+    /**
+     * Set the base speed (tiles/sec). Stage 2 kill-scaling (spec §13.2)
+     * updates the base this way; proximity modulation (commit 3j, spec §13.3)
+     * derives the effective speed from it each tick.
+     */
+    public void setSpeedTiles(double s) {
+        this.baseSpeedTiles = s;
+        this.speedTiles = s;
+    }
+
+    /** Set only the effective speed (commit 3j proximity modulation). */
+    public void setEffectiveSpeed(double s) { this.speedTiles = s; }
     public void setColor(Color c) { this.color = c; }
     public void setSmall(boolean s) { this.small = s; }
     public void setAlive(boolean a) { this.alive = a; }

@@ -25,8 +25,15 @@ public class GameLogic {
     // ── Commit 3i: Stage 1 fear + death (spec §14.1 / §3.4) ────────────
     /** Base fear rate (fear units/sec at proximity 1); tunable (spec §14.1). */
     private static final double BASE_FEAR_RATE = 15.0;
-    /** Continuous fear accumulator, displayed as int 0–100 (spec §14.1). */
+    /**
+     * Continuous fear accumulator (spec §14.1). Unbounded above (commit 3j);
+     * Stage 2 converts it to a total to be divided across the nine ghosts.
+     */
     private double fearValue;
+
+    // ── Commit 3j: proximity speed modulation (spec §13.3) ─────────────
+    /** Max Pac-Man speed-up factor at zero ghost distance (spec §13.3). */
+    private static final double PAC_BOOST = 1.0;
 
     public GameLogic() {
         reset();
@@ -78,10 +85,16 @@ public class GameLogic {
     /**
      * Commit 3i: one full Stage 1 tick (spec §11.4 ordering):
      * update positions → update fear HUD → check collision → phase transition.
+     * <p>
+     * Commit 3j: before moving, both sides' effective speeds are derived
+     * from the distance to the nearest alive ghost (spec §13.3) — Pac-Man
+     * speeds up, ghosts slow down.
      */
     private void tickStage1(double dt) {
+        applyProximitySpeeds();
         tickPacMan(dt);
-        ghosts.updateAll(dt, maze, pacMan.tileCol(), pacMan.tileRow(), pacMan.facing());
+        ghosts.updateAll(dt, maze, pacMan.tileCol(), pacMan.tileRow(), pacMan.facing(),
+                pacMan.pixelX(0), pacMan.pixelY(0));
         tickFear(dt);
         if (checkGhostCollision()) {
             state = GameState.DEATH; // spec §3.4: ghost contact kills Pac-Man
@@ -91,18 +104,34 @@ public class GameLogic {
     }
 
     /**
-     * Commit 3i: Stage 1 fear (spec §14.1). Fear rises in inverse proportion to
-     * the distance to the nearest alive ghost:
+     * Commit 3j (spec §13.3): derive Pac-Man's effective speed from the
+     * distance to the nearest alive ghost:
      * <pre>
-     *   proximity = 1 / (1 + distToNearestGhost)
-     *   fear     += proximity * BASE_FEAR_RATE * dt     (clamped 0–100)
+     *   pacSpeed = base × (1 + PAC_BOOST / (1 + d))      (d in tile units)
      * </pre>
-     * {@code distToNearestGhost} is the Euclidean tile separation between the
-     * Pac-Man and ghost pixel centers. A {@code double} accumulator
-     * ({@link #fearValue}) carries the fractional part so small per-frame
-     * increments are not lost to int truncation.
+     * Pac-Man is at base speed when no ghost is close and up to
+     * {@code base × (1 + PAC_BOOST)} (2× by default) when a ghost is on top of
+     * him. Ghosts get the mirror-image slowdown in
+     * {@code GhostManager.updateAll} (spec §13.3). Re-applied each tick so the
+     * speed tracks live positions; the base is never mutated, so Stage 2
+     * kill-scaling (spec §13.2) still operates on a clean base.
      */
-    private void tickFear(double dt) {
+    private void applyProximitySpeeds() {
+        double d = nearestGhostDist();
+        if (d < Double.MAX_VALUE) {
+            pacMan.setEffectiveSpeed(pacMan.baseSpeedTiles() * (1.0 + PAC_BOOST / (1.0 + d)));
+        } else {
+            pacMan.setEffectiveSpeed(pacMan.baseSpeedTiles());
+        }
+    }
+
+    /**
+     * Euclidean tile-unit distance from Pac-Man to the nearest alive ghost,
+     * or {@code Double.MAX_VALUE} when no ghost is alive. Shared by
+     * {@link #applyProximitySpeeds()} (commit 3j) and {@link #tickFear}
+     * (commit 3i, spec §14.1).
+     */
+    private double nearestGhostDist() {
         double minDist = Double.MAX_VALUE;
         double px = pacMan.pixelX(0), py = pacMan.pixelY(0);
         for (Ghost g : ghosts.ghosts()) {
@@ -112,11 +141,29 @@ public class GameLogic {
             double d = Math.sqrt(dx * dx + dy * dy) / Maze.TILE;
             if (d < minDist) minDist = d;
         }
+        return minDist;
+    }
+
+    /**
+     * Commit 3i: Stage 1 fear (spec §14.1). Fear rises in inverse proportion to
+     * the distance to the nearest alive ghost:
+     * <pre>
+     *   proximity = 1 / (1 + distToNearestGhost)
+     *   fear     += proximity * BASE_FEAR_RATE * dt
+     * </pre>
+     * Commit 3j: fear is **unbounded** above (spec §14.1) — no 0–100 cap.
+     * The value carried into Stage 2 is divided evenly across the nine
+     * ghosts (spec §14.2), so a full playthrough of Stage 1 ends Stage 2 at
+     * exactly 0 after all kills. A {@code double} accumulator
+     * ({@link #fearValue}) carries the fractional part so small per-frame
+     * increments are not lost to int truncation.
+     */
+    private void tickFear(double dt) {
+        double minDist = nearestGhostDist();
         if (minDist == Double.MAX_VALUE) return; // no alive ghosts
         double proximity = 1.0 / (1.0 + minDist);
         fearValue += proximity * BASE_FEAR_RATE * dt;
         if (fearValue < 0) fearValue = 0;
-        if (fearValue > 100) fearValue = 100;
         hud.fear = (int) fearValue;
     }
 

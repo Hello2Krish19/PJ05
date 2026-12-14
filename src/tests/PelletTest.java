@@ -63,6 +63,7 @@ public class PelletTest {
         System.out.println("--- testPelletCounter ---");
         GameLogic logic = new GameLogic();
         logic.handleStart();
+        logic.ghosts().clear(); // commit 3j: fix speed at base (proximity boost off)
         PacMan pm = logic.pacMan();
         Maze maze = logic.maze();
 
@@ -145,6 +146,7 @@ public class PelletTest {
         System.out.println("--- testRestartResetsPellets ---");
         GameLogic logic = new GameLogic();
         logic.handleStart();
+        logic.ghosts().clear(); // commit 3j: fix speed at base (proximity boost off)
         logic.handleDirection(Direction.RIGHT);
         logic.tick(1.0 / 3.0);
         int pellets = logic.hud().pellets;

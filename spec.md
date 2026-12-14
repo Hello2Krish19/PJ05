@@ -27,9 +27,9 @@ Navigate a compact maze, collect all ordinary pellets, and avoid three ghosts. C
 
 | Element | Behavior |
 |---------|----------|
-| **Pac-Man** | Yellow, animated (mouth open/close cycle). Starts at a fixed spawn position. Controlled by arrow keys or WASD. Wall collision prevents movement into walls. |
+| **Pac-Man** | Yellow, animated (mouth open/close cycle). Starts at a fixed spawn position. Controlled by arrow keys or WASD. Wall collision prevents movement into walls. Speed is modulated by ghost proximity (§13.3). |
 | **Pellets** | Small, static, white/yellow dots placed on floor tiles. One pellet per designated tile. Collecting a pellet increments the `Pellets` counter. |
-| **Ghosts (×3)** | Exactly three ghosts, one of each behavior type defined in §3.3: **Hunter**, **Ambusher**, and **Patroller**. Distinctly colored (e.g., red, pink, cyan). Animated (e.g., bobbing or undulating). All ghosts pass freely through one another (no ghost–ghost collision). No frightened/power-pellet mechanics exist in this stage. |
+| **Ghosts (×3)** | Exactly three ghosts, one of each behavior type defined in §3.3: **Hunter**, **Ambusher**, and **Patroller**. Distinctly colored (e.g., red, pink, cyan). Animated (e.g., bobbing or undulating). All ghosts pass freely through one another (no ghost–ghost collision). No frightened/power-pellet mechanics exist in this stage. Speed is modulated by proximity to Pac-Man (§13.3). |
 | **Walls** | Readable, visually distinct from floor. Blue or similar dark-toned tiles forming the maze boundary and interior structure. |
 | **Floor** | Dark background tiles where Pac-Man, ghosts, and pellets can exist. |
 
@@ -166,7 +166,7 @@ The player must survive **three (3) rounds**:
 | Statistic | Display Rule | Behavior |
 |-----------|-------------|----------|
 | **Pellets** | Always visible as a single line, `Pellets: <n>` | Increases in Stage 1 on collection. Decreases in Sub-Phase B on restoration. |
-| **Fear** | Always visible | In Stage 1: rises faster when ghosts are nearby (distance-based). In Stage 2: decreases as ghosts are killed, clamped at 0. In Final Sequence: rises at ~10/second. |
+| **Fear** | Always visible | In Stage 1: rises faster when ghosts are nearby (distance-based), unbounded above. In Stage 2: decreases as ghosts are killed (totalFear/9 per kill), clamped at 0. In Final Sequence: rises at ~10/second. |
 
 ### 6.2 Ending-Only Counter
 
@@ -363,7 +363,22 @@ ghostSpeed = baseSpeed + speedIncrement × ghostsKilledCount
 ```
 - `speedIncrement`: tuned so max speed (after 8 kills) is just under Pac-Man's speed.
 - Hard cap: `ghostSpeed = Math.min(ghostSpeed, pacManSpeed - 0.1)`
+- This formula updates the ghost's **base** speed only; proximity modulation (§13.3) is applied on top each tick.
 
+### 13.3 Proximity Speed Modulation (Stages 1 & 2)
+
+Each tick, before movement, both sides' speeds are recomputed from their base speeds using the Euclidean distance `d` (in tile units) to the other entity:
+
+```
+pacSpeed = pacBase × (1 + PAC_BOOST / (1 + d))
+ghostSpeed = ghostBase × (SLOW_FLOOR + (1 - SLOW_FLOOR) · d / (1 + d))
+```
+- `PAC_BOOST = 1.0` — Pac-Man gains up to 2× his base speed when a ghost is on top of him.
+- `SLOW_FLOOR = 0.3` — a ghost on top of Pac-Man moves at 30% of its base speed; far away it approaches its full base speed.
+- `d` is the distance to the **nearest** ghost (for Pac-Man) or to Pac-Man (for each ghost), in tile units (pixel distance ÷ tile size).
+- The base speeds are never modified; modulation is re-applied from live positions every tick.
+
+---
 ---
 
 ## 14. Fear Calculation
@@ -373,11 +388,11 @@ ghostSpeed = baseSpeed + speedIncrement × ghostsKilledCount
 - Fear increases when ghosts are near Pac-Man.
 - Proximity factor: `proximity = 1 / (1 + distanceToNearestGhost)` or similar inverse-distance.
 - Fear increment per tick: `fearDelta = proximity × baseFearRate`
-- Fear range: 0–100 (displayed as integer).
+- Fear is **unbounded above** (displayed as raw integer); floored at 0. The unbounded value carried into Stage 2 is what gets divided across the nine ghosts (§14.2).
 
 ### 14.2 Stage 2
 
-- Fear **decreases** with each ghost killed: `fear -= 100 / totalGhosts` per kill (so 9 ghosts → fear reaches 0).
+- Fear **decreases** with each ghost killed: `fear -= totalFear / totalGhosts` per kill, where `totalFear` is the (unbounded) fear value at the start of Stage 2 and `totalGhosts = 9`. All nine kills bring fear to exactly 0.
 - Minimum: 0.
 - If ghosts are nearby during Stage 2, fear does **not** increase (revenge theme reverses the dynamic).
 
@@ -427,6 +442,8 @@ At least **10 JUnit tests** covering pure game logic (no Swing dependency):
 | 16 | `testAmbusherTargetsPrediction` | An Ambusher ghost's target tile is ahead of Pac-Man along his facing direction, not his current tile. |
 | 17 | `testPatrollerDoesNotTargetPacman` | A Patroller ghost chooses from valid non-wall directions and does not use Pac-Man's position as a target. |
 | 18 | `testGhostsPassThroughEachOther` | Two ghosts occupying/overlapping the same tile do not collide or block each other's movement. |
+| 19 | `testFearUnbounded` | Stage 1 fear rises past the legacy 100 cap under sustained ghost proximity. |
+| 20 | `testProximitySpeedModulation` | Ghosts slow as they approach Pac-Man and Pac-Man speeds up as a ghost closes in; base speeds are never altered. |
 
 ---
 
