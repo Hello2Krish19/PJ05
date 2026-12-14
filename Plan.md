@@ -264,38 +264,64 @@ Swing so it stays testable per spec §11.1.
 - **Verify**: killing first ghost wakes the rest; ghosts get faster per kill but
   never outrun Pac-Man; Fear ticks down toward 0.
 
-### Commit 4d — Stage 2 completion → 5s wait → MONSTER_REVEAL
+### Commit 4d — Stage 2 completion → 5s wait → MONSTER_REVEAL ✅
 - When `deathPositions.size() == 9` (or `!isAnyAlive()`): set `state=MONSTER_REVEAL`
   and start a 5-second timer (spec §4.5). Save Stage 1's `hud.pellets` as
   `totalPelletsCollected` for Sub-Phase B (spec §3.6).
-- **Verify**: clearing 9 ghosts waits 5s (ghosts/Pac frozen or idle) then advances
-  to the Final Sequence placeholder.
+- **Implemented** (2026-12-14): `GameLogic` — `beginMonsterReveal()` (captures
+  `totalPelletsCollected`, freezes pac facing/desired, stamps
+  `monsterRevealStart = elapsed`), `tickMonsterReveal(dt)` (5 s hold →
+  `SUB_PHASE_A`, pac parked at spawn), wired after `checkStage2Kills()` and in
+  the `tick()` dispatcher; `handleSkipNext` STAGE2 branch reuses
+  `beginMonsterReveal()`. Accessors `totalPelletsCollected()`,
+  `monsterRevealStart()`. **Verify**: `Stage2Test` (73 headless checks, new) —
+  full pipeline via real pellet entry (9 kills → reveal → 5 s hold → SUB_PHASE_A
+  at spawn), pac frozen during hold, debug-skip route, reset clears new state.
+  All 283 headless checks pass; JUnit `GameLogicTest` 56/56 (pre-existing
+  ragged-rows test data fixed: `{"###","#.#"}` → `{"###","##"}`).
 
-### Commit 4e — Stage 2 logic tests
+### Commit 4e — Stage 2 logic tests ✅
 - Add `src/tests/GameLogicTest.java` covering the spec §16 Stage-2 cases that are
   pure logic: `testStage2FirstGhostTriggersActivation`, `testStage2SpeedScaling`,
   `testStage2SpeedCap`, `testDeathPositionsRecorded`,
   `testAllGhostsKilledTriggersTransition`.
 - Document the JUnit console-standalone run command in the commit message / notes.
-- **Verify**: tests compile & pass against a headless `GameLogic` (no Swing).
+- **Implemented** (2026-12-14): five placeholder tests in `GameLogicTest.Stage2Tests`
+  replaced with real assertions using the teleport-pac-onto-ghost pattern (same as
+  `Stage2Test.killNextGhost`). Test 3: all 9 idle → kill one → 8 survivors
+  `moving=true`. Test 4: base 1.5 → 1.86 → 2.22 after kills 1 & 2. Test 5: after
+  8 kills all survivors ≤ 4.4; final survivor exactly 4.38. Test 6: 3 kills →
+  `deathPositions` grows by 1 each, recorded `Point` == killed ghost's final tile.
+  Test 7: kill all 9 → `MONSTER_REVEAL` immediately; 4.9 s hold verified;
+  crosses 5 s → `SUB_PHASE_A`.
+- **Verify**: JUnit `GameLogicTest` 56/56 pass. Run:
+  `cd src && javac -cp lib/junit-jupiter-api-5.10.2.jar -d /tmp/junit-out game/*.java game/pacman/*.java game/ghosts/*.java tests/GameLogicTest.java && java -jar lib/junit-platform-console-standalone-1.10.2.jar --class-path /tmp/junit-out --select-class tests.GameLogicTest`
 
 ---
 
 ## Phase 5 — Final Sequence
 
-### Commit 5a — Monster Reveal render
+### Commit 5a — Monster Reveal render ✅
 - Create `SpriteRenderer.drawMonster`: huge **green** Pac-Man-like monster with
   **red eyes** and a **screaming (wide open) mouth**, static, drawn into the dark
   upper third (spec §5.1). No collision, no movement — purely decorative (§18).
 - During MONSTER_REVEAL/SUB_PHASE_*, maze remains identical; only the monster and
   HUD change.
 - **Verify**: after the 5s wait the monster is painted up top; walking into it does nothing.
+- **Implementation notes**: `drawMonster(g, cx, cy, size)` = green `#33cc33` `fillArc`
+  body with a 150° mouth gap centered at AWT 270° (down, toward the player) + red
+  `#ff2222` eyes with black pupils. GamePanel adds a shared
+  `MONSTER_REVEAL/SUB_PHASE_A/B/C` case: maze + monster at `(W/2, 150)` size 200 +
+  HUD + objective + pac; no ghosts. Headless `tests/MonsterRenderProbe` (6/6)
+  renders the exact draw calls and samples pixels to confirm green monster in the
+  upper third, downward-open mouth, and intact maze below. JUnit 56/56, Stage2Test 73/73.
 
-### Commit 5b — Sub-Phase A: safe-square survival (3×10s rounds)
+### Commit 5b — Sub-Phase A: safe-square survival (3×10s rounds) ✅
 - Create `src/game/FinalSequence.java` to hold sub-phase logic, driven by
   `GameLogic` per state. Add fields: `round`, `roundTimer`, `safeSquare`, `flashTimer`.
-- Each round (spec §5.2): pick a random floor tile via `Maze.randomFloorTile` as
-  `safeSquare`, drawn as a **green-outlined square** (distinct, spec §7.4).
+- Each round (spec §5.2, user-directed change): pick a random **maze-corner
+  floor tile** — (1,1), (15,1), (1,11), (15,11) — as `safeSquare`, drawn as a
+  **green-outlined square** (distinct, spec §7.4).
 - 10-second round timer; at expiry trigger a **white flash ~1s** covering the maze
   **except** the safe-square tile (spec §5.2 / §18). If Pac-Man is **not** on the
   safe tile at flash fire → `DEATH` (spec §16 test 9).

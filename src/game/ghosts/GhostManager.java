@@ -108,6 +108,37 @@ public class GhostManager {
     }
 
     /**
+     * Ending reveal (spec §5.4, user-requested acceleration): the nine
+     * ghosts return as grey, non-interactive sprites at the Stage 2 spawn
+     * row (row 1, same formation as commit 4b). Their Stage 2 death
+     * positions are intentionally unused — they simply stand where they
+     * appeared.
+     */
+    public void spawnEndingGhosts(Maze maze) {
+        this.mazeRef = maze;
+        ghosts.clear();
+        Color grey = new Color(0x999999);
+        spawn(0,  3, 1, grey, Ghost.Behavior.HUNTER,    0);
+        spawn(1,  4, 1, grey, Ghost.Behavior.HUNTER,    0);
+        spawn(2,  5, 1, grey, Ghost.Behavior.HUNTER,    0);
+        spawn(3,  7, 1, grey, Ghost.Behavior.AMBUSHER,  0);
+        spawn(4,  8, 1, grey, Ghost.Behavior.AMBUSHER,  0);
+        spawn(5,  9, 1, grey, Ghost.Behavior.AMBUSHER,  0);
+        spawn(6, 11, 1, grey, Ghost.Behavior.PATROLLER, 0);
+        spawn(7, 12, 1, grey, Ghost.Behavior.PATROLLER, 0);
+        spawn(8, 13, 1, grey, Ghost.Behavior.PATROLLER, 0);
+        // Same small-ghost pattern as Stage 2 (third of each group)
+        ghosts.get(2).setSmall(true);
+        ghosts.get(5).setSmall(true);
+        ghosts.get(8).setSmall(true);
+        // Non-interactive: never moves, never flees (spec §5.4 step 2)
+        for (Ghost g : ghosts) {
+            g.setMoving(false);
+            g.setFleeing(false);
+        }
+    }
+
+    /**
      * Spawn a ghost at an arbitrary tile (commit 3f, for AI testing and
      * future Stage 2 group placement).
      *

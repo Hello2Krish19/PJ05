@@ -3,6 +3,7 @@ package tests;
 import static org.junit.jupiter.api.Assertions.*;
 
 import game.*;
+import game.ghosts.Ghost;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -163,50 +164,170 @@ class GameLogicTest {
     @DisplayName("Spec §16 — Stage 2")
     class Stage2Tests {
 
+        private static final double DT = 1.0 / 60.0;
+
+        /** Enter STAGE2 via the debug skip path (STAGE1 → STAGE2). */
+        private void enterStage2() {
+            game.handleStart();
+            game.handleSkipNext();
+            assertEquals(GameState.STAGE2, game.state());
+        }
+
+        /**
+         * Teleport Pac-Man onto the first alive ghost's tile and tick until
+         * that ghost is killed (spec §4.4.4). After the first kill, survivors
+         * flee (spec §4.4.2), so re-targeting each attempt always catches up
+         * within a few ticks.
+         */
+        private Ghost killFirstAlive() {
+            Ghost g = null;
+            for (Ghost x : game.ghosts().ghosts()) {
+                if (x.alive()) { g = x; break; }
+            }
+            assertNotNull(g, "Expected at least one alive ghost");
+            int tries = 0;
+            while (g.alive() && tries < 60) {
+                game.pacMan().setTile(g.tileCol(), g.tileRow());
+                game.pacMan().setProgress(0.0);
+                game.pacMan().setFacing(null);
+                game.pacMan().setDesired(null);
+                game.tick(DT);
+                tries++;
+            }
+            assertFalse(g.alive(), "Ghost " + g.id() + " should be dead within 60 ticks");
+            return g;
+        }
+
         @Test
         @DisplayName("Test 3: First ghost kill activates remaining ghosts")
         void testStage2FirstGhostTriggersActivation() {
-            // Arrange: STAGE2, all 9 ghosts idle (moving=false)
-            // Act: Pac-Man overlaps first ghost → kill
-            // Assert: All surviving ghosts now have moving=true
-            assertTrue(true, "Placeholder — requires Stage 2 ghost manager");
+            enterStage2();
+            // All 9 ghosts start idle (moving=false, spec §4.4.1)
+            assertEquals(9, game.ghosts().aliveCount());
+            for (Ghost g : game.ghosts().ghosts()) {
+                assertFalse(g.moving(), "Ghost " + g.id() + " should be idle before first kill");
+            }
+
+            // Kill the first ghost
+            killFirstAlive();
+            assertEquals(1, game.stage2Kills());
+
+            // All 8 survivors should now have moving=true (spec §4.4.2)
+            int alive = 0;
+            for (Ghost g : game.ghosts().ghosts()) {
+                if (g.alive()) {
+                    alive++;
+                    assertTrue(g.moving(), "Ghost " + g.id() + " should be active after first kill");
+                }
+            }
+            assertEquals(8, alive, "8 ghosts should be alive after first kill");
         }
 
         @Test
         @DisplayName("Test 4: Surviving ghost speed increases after each kill")
         void testStage2SpeedScaling() {
-            // Arrange: STAGE2, record initial ghost speed
-            // Act: Kill one ghost
-            // Assert: Remaining ghosts' speed > initial speed
-            // Formula: ghostSpeed = base + increment * kills
-            assertTrue(true, "Placeholder — requires speed scaling logic");
+            enterStage2();
+            // Initial base speed: 1.5 tiles/s (spec §13.1)
+            Ghost g0 = game.ghosts().ghosts().get(0);
+            assertEquals(1.5, g0.baseSpeedTiles(), 1e-9);
+
+            // After first kill: base + 1 × 0.36 = 1.86 (spec §13.2)
+            killFirstAlive();
+            Ghost s1 = firstAlive();
+            assertEquals(1.5 + 0.36, s1.baseSpeedTiles(), 1e-9,
+                "Speed after 1 kill should be 1.86");
+
+            // After second kill: base + 2 × 0.36 = 2.22
+            killFirstAlive();
+            Ghost s2 = firstAlive();
+            assertEquals(1.5 + 2 * 0.36, s2.baseSpeedTiles(), 1e-9,
+                "Speed after 2 kills should be 2.22");
         }
 
         @Test
         @DisplayName("Test 5: Ghost speed never reaches or exceeds Pac-Man speed")
         void testStage2SpeedCap() {
-            // Arrange: STAGE2, kill all but last ghost (max kills = 8)
-            // Act: After 8 kills
-            // Assert: ghostSpeed <= pacManSpeed - 0.1 (hard cap)
-            assertTrue(true, "Placeholder — requires speed cap enforcement");
+            enterStage2();
+            double pacBase = game.pacMan().baseSpeedTiles();
+            assertEquals(4.5, pacBase, 1e-9);
+            double cap = pacBase - 0.1; // 4.4 (spec §13.2 hard cap)
+
+            // Kill 8 ghosts; after each, verify all survivors are at or below cap
+            for (int i = 0; i < 8; i++) {
+                killFirstAlive();
+                for (Ghost g : game.ghosts().ghosts()) {
+                    if (g.alive()) {
+                        assertTrue(g.baseSpeedTiles() <= cap + 1e-9,
+                            "Ghost " + g.id() + " speed " + g.baseSpeedTiles()
+                                + " exceeds cap " + cap + " after kill " + (i + 1));
+                    }
+                }
+            }
+            // After 8 kills: 1.5 + 8×0.36 = 4.38 < 4.4
+            Ghost last = firstAlive();
+            assertEquals(1.5 + 8 * 0.36, last.baseSpeedTiles(), 1e-9,
+                "Final survivor speed should be 4.38");
+            assertTrue(last.baseSpeedTiles() < cap,
+                "Speed should be strictly below the cap");
         }
 
         @Test
         @DisplayName("Test 6: Each ghost death position is recorded in ordered list")
         void testDeathPositionsRecorded() {
-            // Arrange: STAGE2
-            // Act: Kill ghosts one by one at known positions
-            // Assert: deathPositions list has correct entries in order
-            assertTrue(true, "Placeholder — requires deathPositions list");
+            enterStage2();
+            assertTrue(game.deathPositions().isEmpty(),
+                "deathPositions should be empty at Stage 2 entry");
+
+            // Kill 3 ghosts; verify each death position matches the ghost's final tile
+            for (int i = 0; i < 3; i++) {
+                Ghost g = killFirstAlive();
+                assertEquals(i + 1, game.deathPositions().size(),
+                    "Should have " + (i + 1) + " death positions after kill " + (i + 1));
+                Point recorded = game.deathPositions().get(i);
+                assertEquals(new Point(g.tileCol(), g.tileRow()), recorded,
+                    "Recorded position " + recorded + " should match ghost's final tile");
+            }
         }
 
         @Test
         @DisplayName("Test 7: All 9 ghosts killed triggers MONSTER_REVEAL after 5s")
         void testAllGhostsKilledTriggersTransition() {
-            // Arrange: STAGE2, kill 8 ghosts
-            // Act: Kill 9th ghost, then tick 5.0 seconds
-            // Assert: state == MONSTER_REVEAL (not before 5s)
-            assertTrue(true, "Placeholder — requires 5s wait timer");
+            enterStage2();
+
+            // Kill all 9 ghosts
+            for (int i = 0; i < 9; i++) {
+                killFirstAlive();
+            }
+            assertEquals(9, game.stage2Kills());
+            assertEquals(9, game.deathPositions().size());
+
+            // State transitions to MONSTER_REVEAL immediately on the 9th kill
+            assertEquals(GameState.MONSTER_REVEAL, game.state(),
+                "Should be MONSTER_REVEAL after 9th kill");
+
+            // Tick ~4.9 s — still holding (spec §4.5: 5-second wait)
+            for (int i = 0; i < (int) Math.floor(4.9 / DT); i++) {
+                game.tick(DT);
+            }
+            assertEquals(GameState.MONSTER_REVEAL, game.state(),
+                "Should still be MONSTER_REVEAL at ~4.9 s");
+
+            // Cross the 5.0 s boundary → SUB_PHASE_A
+            int guard = 0;
+            while (game.state() == GameState.MONSTER_REVEAL && guard < 30) {
+                game.tick(DT);
+                guard++;
+            }
+            assertEquals(GameState.SUB_PHASE_A, game.state(),
+                "Should be SUB_PHASE_A after the 5-second wait");
+        }
+
+        /** Convenience: return the first alive ghost (or null). */
+        private Ghost firstAlive() {
+            for (Ghost g : game.ghosts().ghosts()) {
+                if (g.alive()) return g;
+            }
+            return null;
         }
     }
 
@@ -591,7 +712,7 @@ class GameLogicTest {
         @DisplayName("Maze constructor rejects ragged rows")
         void testMazeRaggedRowsThrow() {
             assertThrows(IllegalArgumentException.class,
-                () -> new Maze(new String[]{"###", "#.#"}));
+                () -> new Maze(new String[]{"###", "##"}));
         }
 
         @Test

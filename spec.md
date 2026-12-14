@@ -123,7 +123,7 @@ The player must survive **three (3) rounds**:
 
 | Round | Duration | Mechanic |
 |-------|----------|----------|
-| 1 | 10 seconds | Before the timer ends, a **green-outlined safe square** appears at a **random** floor tile. The player must be standing on it when the flash occurs. |
+| 1 | 10 seconds | Before the timer ends, a **green-outlined safe square** appears at a **random maze-corner floor tile** (user-directed change, commit 5b: supersedes "random floor tile" — one of (1,1), (15,1), (1,11), (15,11)). The player must be standing on it when the flash occurs. |
 | 2 | 10 seconds | Same as Round 1. |
 | 3 | 10 seconds | Same as Round 1. |
 
@@ -176,7 +176,7 @@ The player must survive **three (3) rounds**:
 
 ### 6.3 Objective Text
 
-- Displayed **beneath the maze, on the right side** (statistics occupy the opposite, upper-left corner).
+- Displayed in the **upper-right corner** (statistics occupy the opposite, upper-left corner).
 - Shows the **current phase objective** (e.g., "Collect all pellets", "Make them pay", "Reach the safe square before the flash", "Restore the pellets", "You thought your guilt would save you").
 
 ---
@@ -200,7 +200,7 @@ The player must survive **three (3) rounds**:
 |------|-------------|----------|
 | **Upper Third** | ~Top 33% of window | Mostly empty during Stages 1–2. Monster appears here during Final Sequence. |
 | **Statistics Corner** | Upper-left corner | `Pellets`, `Fear`, and (during ending) `Guilt` counters, each on its own line. |
-| **Objective Line** | Beneath the maze, on the right side | Current objective text. |
+| **Objective Line** | Upper-right corner | Current objective text. |
 | **Maze Area** | Horizontally centered, lower half (starting somewhat below screen midpoint) | The playable maze/encounter box. |
 
 ### 7.4 Visual Requirements
@@ -470,7 +470,7 @@ The project `README.md` must include:
 | Ghosts in Final Sequence | Ghosts do not appear during the Final Sequence (except as grey ghosts in the ending reveal, non-interactive). |
 | Pac-Man wrapping | No tunnel wrapping in this game (walls fully enclose the maze). |
 | Multiple ghosts same tile | Permitted; no ghost–ghost collision. |
-| Safe square reuse | Each round generates a new random position. |
+| Safe square reuse | Each round generates a new random position — always a maze-corner floor tile (see §5.2). |
 | Stage 2 ghosts before activation | Cannot be killed by walking into them? No — they **can** be killed even while stationary (they just don't move). The first kill activates the rest. |
 | Timer precision | 10-second timers should be accurate to within ±100ms. |
 | Flash effect | Lasts ~1 second (brief white overlay), then fades back to normal. |

@@ -9,6 +9,8 @@ public enum GameState {
     SUB_PHASE_A,
     SUB_PHASE_B,
     SUB_PHASE_C,
+    /** §5.4 ending reveal: white flash → grey ghosts → fade → WIN. */
+    ENDING,
     DEATH,
     WIN
 }

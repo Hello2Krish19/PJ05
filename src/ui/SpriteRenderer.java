@@ -3,11 +3,13 @@ package ui;
 import game.Direction;
 import game.HudModel;
 import game.Maze;
+import game.Point;
 import game.ghosts.Ghost;
 
 import java.awt.Color;
 import java.awt.Graphics2D;
 import java.awt.BasicStroke;
+import java.util.Collection;
 import java.util.List;
 
 /**
@@ -88,6 +90,30 @@ public class SpriteRenderer {
     }
 
     /**
+     * Commit 5c (spec §5.3): draw the restored pellet overlay for Sub-Phase B.
+     * Same warm yellow dots as {@link #drawPellets}, placed at the centers of
+     * the floor tiles in {@code restored}. The maze itself carries no pellet
+     * overlay in this phase — this set is the single source of truth.
+     *
+     * @param g        target graphics context
+     * @param restored set of floor tiles already carrying a restored pellet
+     * @param originX  pixel x of the maze's top-left tile (0,0)
+     * @param originY  pixel y of the maze's top-left tile (0,0)
+     */
+    public void drawRestoredPellets(Graphics2D g, Collection<Point> restored,
+                                     int originX, int originY) {
+        int tile = Maze.TILE;
+        g.setColor(new Color(0xffffcc)); // warm white/yellow pellet
+        int r = 3; // ~3px radius dot
+        int d = 2 * r;
+        for (Point p : restored) {
+            int cx = originX + p.col * tile + tile / 2;
+            int cy = originY + p.row * tile + tile / 2;
+            g.fillOval(cx - r, cy - r, d, d);
+        }
+    }
+
+    /**
      * Draw the statistics corner in the upper-left (spec §6.1 / §7.3).
      * <p>
      * Each visible counter on its own line:
@@ -115,21 +141,24 @@ public class SpriteRenderer {
         }
     }
 
+    /** Right margin for the objective corner (a touch more breathing room than the 12px left stats margin). */
+    private static final int OBJECTIVE_RIGHT_MARGIN = 16;
+
     /**
-     * Draw the current objective text beneath the maze, right-aligned
-     * (spec §6.3 / §7.3).
+     * Draw the current objective text in the upper-right corner, right-aligned
+     * (spec §6.3 / §7.3). Mirrors the statistics corner (upper-left).
      *
-     * @param g           target graphics context
-     * @param objective   text to display (null/empty draws nothing)
-     * @param mazeRightX  right edge of the maze in panel pixels
-     * @param belowMazeY  y coordinate of the maze bottom edge
+     * @param g             target graphics context
+     * @param objective     text to display (null/empty draws nothing)
+     * @param windowRightX  right edge of the window in panel pixels
+     * @param topY          baseline y for the objective line (upper band)
      */
-    public void drawObjective(Graphics2D g, String objective, int mazeRightX, int belowMazeY) {
+    public void drawObjective(Graphics2D g, String objective, int windowRightX, int topY) {
         if (objective == null || objective.isEmpty()) return;
         g.setFont(FontLoader.objective());
-        g.setColor(new Color(0xaaaaaa));
+        g.setColor(new Color(0x66ffff)); // cyan, readable on dark bg
         int w = g.getFontMetrics().stringWidth(objective);
-        g.drawString(objective, mazeRightX - w, belowMazeY + 20);
+        g.drawString(objective, windowRightX - OBJECTIVE_RIGHT_MARGIN - w, topY);
     }
 
     /**
@@ -257,5 +286,110 @@ public class SpriteRenderer {
         int startAngle = (int)(mouthCenter + halfMouth);
         int extent = (int)(360.0 - mouthAngle);
         g.fillArc(x, y, size, size, startAngle, extent);
+    }
+
+    /** Monster body color (spec §5.1: "huge ... green ... monster"). */
+    private static final Color MONSTER_COLOR = new Color(0x33cc33);
+
+    /** Monster eye color (spec §5.1: "red eyes"). */
+    private static final Color MONSTER_EYE = new Color(0xff2222);
+
+    /**
+     * Commit 5a: draw the Final-Sequence monster — a huge, stationary,
+     * green Pac-Man-like creature with red eyes and a wide-open screaming
+     * mouth (spec §5.1). Purely decorative: never moves, chases, or
+     * collides. Drawn into the dark upper third above the maze.
+     *
+     * @param g    target graphics context
+     * @param cx   pixel x-center of the monster
+     * @param cy   pixel y-center of the monster (in the upper third)
+     * @param size diameter of the monster body in pixels
+     */
+    public void drawMonster(Graphics2D g, double cx, double cy, int size) {
+        int r = size / 2;
+        int x = (int)(cx - r);
+        int y = (int)(cy - r);
+
+        // Screaming mouth: a very wide gap opening toward the bottom,
+        // i.e. toward the player. AWT fillArc convention: 0° = 3:00 right,
+        // 90° = 12:00 up, 180° = 9:00 left, 270° = 6:00 down (matches the
+        // direction mapping in drawPacMan: DOWN -> 270). Carving the gap
+        // out of a full circle leaves the body as a wide-open pie.
+        double mouthCenter = 270.0;  // open downward, toward the player
+        double mouthAngle = 150.0;   // wide "scream"
+        double halfMouth = mouthAngle / 2.0;
+        int startAngle = (int)(mouthCenter + halfMouth);
+        int extent = (int)(360.0 - mouthAngle);
+        g.setColor(MONSTER_COLOR);
+        g.fillArc(x, y, size, size, startAngle, extent);
+
+        // Red eyes: two menacing ovals in the upper portion of the face.
+        int eyeR = Math.max(6, size / 12);
+        int eyeOffset = size / 5;
+        int eyeY = (int)(cy - size / 5);
+        g.setColor(MONSTER_EYE);
+        g.fillOval((int)(cx - eyeOffset - eyeR), eyeY - eyeR, eyeR * 2, eyeR * 2);
+        g.fillOval((int)(cx + eyeOffset - eyeR), eyeY - eyeR, eyeR * 2, eyeR * 2);
+        // Dark pupils to make the eyes read as "angry".
+        int pupilR = Math.max(2, eyeR / 3);
+        g.setColor(Color.BLACK);
+        g.fillOval((int)(cx - eyeOffset - pupilR), eyeY - pupilR, pupilR * 2, pupilR * 2);
+        g.fillOval((int)(cx + eyeOffset - pupilR), eyeY - pupilR, pupilR * 2, pupilR * 2);
+    }
+
+    // ── Commit 5b: Sub-Phase A safe square + flash (spec §5.2, §7.4) ─────
+
+    /** Green outline color for the safe square (spec §5.2 / §7.4). */
+    private static final Color SAFE_SQUARE = new Color(0x33ff33);
+
+    /**
+     * Commit 5b: draw the green-outlined safe square on its tile
+     * (spec §5.2 — "a green-outlined safe square appears at a random
+     * floor tile"; §7.4 — "must be visually distinct and clear").
+     *
+     * @param g        target graphics context
+     * @param col      safe tile column (maze coordinates)
+     * @param row      safe tile row
+     * @param originX  pixel x of the maze's top-left tile
+     * @param originY  pixel y of the maze's top-left tile
+     */
+    public void drawSafeSquare(Graphics2D g, int col, int row, int originX, int originY) {
+        int tile = Maze.TILE;
+        int inset = 3;
+        int x = originX + col * tile + inset;
+        int y = originY + row * tile + inset;
+        int s = tile - 2 * inset;
+        g.setColor(SAFE_SQUARE);
+        g.setStroke(new BasicStroke(3f));
+        g.drawRect(x, y, s, s);
+        g.setStroke(new BasicStroke(1f));
+    }
+
+    /**
+     * Commit 5b: draw the white flash overlay covering the whole maze
+     * area <em>except</em> the safe-square tile, which stays dark and is
+     * re-outlined in green (spec §5.2 / §18 "Flash effect").
+     *
+     * @param g        target graphics context
+     * @param mazeW    maze pixel width
+     * @param mazeH    maze pixel height
+     * @param originX  pixel x of the maze's top-left tile
+     * @param originY  pixel y of the maze's top-left tile
+     * @param safeCol  safe tile column (spared by the flash)
+     * @param safeRow  safe tile row
+     */
+    public void drawFlash(Graphics2D g, int mazeW, int mazeH,
+                          int originX, int originY, int safeCol, int safeRow) {
+        int tile = Maze.TILE;
+        // White over the entire maze area (spec §7.4: "fills the entire
+        // maze area (screen) except the safe square").
+        g.setColor(Color.WHITE);
+        g.fillRect(originX, originY, mazeW, mazeH);
+        // Sparing: repaint the safe tile with the panel background so it
+        // reads as "unflashed/dark" (spec §5.2).
+        g.setColor(new Color(0x0a0a1a));
+        g.fillRect(originX + safeCol * tile, originY + safeRow * tile, tile, tile);
+        // Re-draw the green outline so the safe tile is unmistakable.
+        drawSafeSquare(g, safeCol, safeRow, originX, originY);
     }
 }

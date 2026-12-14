@@ -82,6 +82,20 @@ public class GamePanel extends JPanel {
             return;
         }
 
+        // F = cheat: toggle Pac-Man's 2× super speed (not in spec).
+        if (code == KeyEvent.VK_F) {
+            gameLogic.handleSuperSpeedToggle();
+            repaint();
+            return;
+        }
+
+        // I = cheat: toggle Pac-Man invulnerability (not in spec).
+        if (code == KeyEvent.VK_I) {
+            gameLogic.handleInvulnerabilityToggle();
+            repaint();
+            return;
+        }
+
         if (gameLogic.state() == GameState.TITLE) {
             // Any key starts the game (spec §10).
             gameLogic.handleStart();
@@ -128,10 +142,10 @@ public class GamePanel extends JPanel {
                 // Commit 3d: render ghosts with bobbing (spec §3.2 / §7.4).
                 renderer.drawGhosts(g2, gameLogic.ghosts().ghosts(),
                         MAZE_ORIGIN_X, MAZE_ORIGIN_Y, gameLogic.elapsed());
-                // Commit 2c: HUD upper-left, objective right-aligned beneath maze (spec §6.3).
+                // Commit 2c: HUD upper-left, objective upper-right (spec §6.3).
+                // Anchor to the panel's actual width (frame insets shrink it below W).
                 renderer.drawHud(g2, gameLogic.hud());
-                renderer.drawObjective(g2, gameLogic.hud().objective,
-                        MAZE_ORIGIN_X + MAZE_PX_W, MAZE_ORIGIN_Y + MAZE_PX_H);
+                renderer.drawObjective(g2, gameLogic.hud().objective, getWidth(), 14);
                 // Commit 3b: smooth Pac-Man with animated mouth (spec §3.2 / §7.4).
                 PacMan pm = gameLogic.pacMan();
                 double px = pm.pixelX(MAZE_ORIGIN_X);
@@ -146,16 +160,93 @@ public class GamePanel extends JPanel {
                 renderer.drawGhosts(g2, gameLogic.ghosts().ghosts(),
                         MAZE_ORIGIN_X, MAZE_ORIGIN_Y, gameLogic.elapsed());
                 renderer.drawHud(g2, gameLogic.hud());
-                renderer.drawObjective(g2, gameLogic.hud().objective,
-                        MAZE_ORIGIN_X + MAZE_PX_W, MAZE_ORIGIN_Y + MAZE_PX_H);
+                renderer.drawObjective(g2, gameLogic.hud().objective, getWidth(), 14);
                 PacMan pm2 = gameLogic.pacMan();
                 double px2 = pm2.pixelX(MAZE_ORIGIN_X);
                 double py2 = pm2.pixelY(MAZE_ORIGIN_Y);
                 renderer.drawPacMan(g2, px2, py2, Maze.TILE - 4, pm2.color(),
                         pm2.animFrame(), pm2.facing());
                 break;
+            case MONSTER_REVEAL:
+                // Commit 5a: Final Sequence render — same maze (spec §5.1),
+                // plus the huge stationary green monster in the dark upper
+                // third. No ghosts; purely decorative, never collides.
+                renderer.drawMaze(g2, gameLogic.maze(), MAZE_ORIGIN_X, MAZE_ORIGIN_Y);
+                // Monster centered in the upper third (y < MAZE_ORIGIN_Y=292).
+                renderer.drawMonster(g2, W / 2.0, 150, 200);
+                renderer.drawHud(g2, gameLogic.hud());
+                renderer.drawObjective(g2, gameLogic.hud().objective, getWidth(), 14);
+                PacMan pmf = gameLogic.pacMan();
+                double pxf = pmf.pixelX(MAZE_ORIGIN_X);
+                double pyf = pmf.pixelY(MAZE_ORIGIN_Y);
+                renderer.drawPacMan(g2, pxf, pyf, Maze.TILE - 4, pmf.color(),
+                        pmf.animFrame(), pmf.facing());
+                break;
+            case SUB_PHASE_B:
+                // Commit 5c: Sub-Phase B — pellet restoration (spec §5.3).
+                // Same maze + monster as the rest of the Final Sequence,
+                // plus the progressively re-lit pellet overlay: a dot
+                // appears on each floor tile Pac-Man first walks across.
+                renderer.drawMaze(g2, gameLogic.maze(), MAZE_ORIGIN_X, MAZE_ORIGIN_Y);
+                renderer.drawMonster(g2, W / 2.0, 150, 200);
+                renderer.drawRestoredPellets(g2, gameLogic.restoredPellets(),
+                        MAZE_ORIGIN_X, MAZE_ORIGIN_Y);
+                renderer.drawHud(g2, gameLogic.hud());
+                renderer.drawObjective(g2, gameLogic.hud().objective, getWidth(), 14);
+                PacMan pmb = gameLogic.pacMan();
+                double pxb = pmb.pixelX(MAZE_ORIGIN_X);
+                double pyb = pmb.pixelY(MAZE_ORIGIN_Y);
+                renderer.drawPacMan(g2, pxb, pyb, Maze.TILE - 4, pmb.color(),
+                        pmb.animFrame(), pmb.facing());
+                break;
+            case SUB_PHASE_A:
+                // Commit 5b: Sub-Phase A — safe-square survival (spec §5.2).
+                // Same maze + monster as the rest of the Final Sequence,
+                // plus the green-outlined safe square and (briefly) the
+                // white flash that spares the safe tile.
+                renderer.drawMaze(g2, gameLogic.maze(), MAZE_ORIGIN_X, MAZE_ORIGIN_Y);
+                renderer.drawMonster(g2, W / 2.0, 150, 200);
+                game.FinalSequence fs = gameLogic.finalSeq();
+                if (fs.safeSquare() != null) {
+                    // Green-outlined safe square (spec §5.2 / §7.4).
+                    renderer.drawSafeSquare(g2, fs.safeSquare().col, fs.safeSquare().row,
+                            MAZE_ORIGIN_X, MAZE_ORIGIN_Y);
+                    // White flash covering the maze except the safe tile
+                    // (spec §5.2 / §18), for ~1 s at each round's end.
+                    if (fs.isFlashing()) {
+                        renderer.drawFlash(g2, MAZE_PX_W, MAZE_PX_H,
+                                MAZE_ORIGIN_X, MAZE_ORIGIN_Y,
+                                fs.safeSquare().col, fs.safeSquare().row);
+                    }
+                }
+                renderer.drawHud(g2, gameLogic.hud());
+                renderer.drawObjective(g2, gameLogic.hud().objective, getWidth(), 14);
+                PacMan pma = gameLogic.pacMan();
+                double pxa = pma.pixelX(MAZE_ORIGIN_X);
+                double pya = pma.pixelY(MAZE_ORIGIN_Y);
+                renderer.drawPacMan(g2, pxa, pya, Maze.TILE - 4, pma.color(),
+                        pma.animFrame(), pma.facing());
+                break;
             case DEATH:
                 drawDeath(g2);
+                break;
+            case SUB_PHASE_C:
+                // Commit 5d: Sub-Phase C — 10 s guilt countdown (spec §5.4).
+                // Same maze + monster as the rest of the Final Sequence; the
+                // Guilt counter is now visible in the statistics corner.
+                renderer.drawMaze(g2, gameLogic.maze(), MAZE_ORIGIN_X, MAZE_ORIGIN_Y);
+                renderer.drawMonster(g2, W / 2.0, 150, 200);
+                renderer.drawHud(g2, gameLogic.hud());
+                renderer.drawObjective(g2, gameLogic.hud().objective, getWidth(), 14);
+                PacMan pmc = gameLogic.pacMan();
+                double pxc = pmc.pixelX(MAZE_ORIGIN_X);
+                double pyc = pmc.pixelY(MAZE_ORIGIN_Y);
+                renderer.drawPacMan(g2, pxc, pyc, Maze.TILE - 4, pmc.color(),
+                        pmc.animFrame(), pmc.facing());
+                break;
+            case ENDING:
+                // Commit 5d: the ending reveal (spec §5.4 steps 1–5).
+                drawEnding(g2);
                 break;
             case WIN:
                 drawWin(g2);
@@ -219,6 +310,41 @@ public class GamePanel extends JPanel {
         }
     }
 
+    /**
+     * Commit 5d (spec §5.4): the ending reveal. White flash → the nine
+     * grey ghosts at the Stage 2 spawn row with the guilt value prominent →
+     * fade to black. Timing lives in {@code GameLogic.tickEnding}.
+     */
+    private void drawEnding(Graphics2D g2) {
+        double t = gameLogic.elapsed() - gameLogic.endingStart();
+
+        // Steps 1–2: scene (maze, monster, guilt HUD, the grey ghosts).
+        renderer.drawMaze(g2, gameLogic.maze(), MAZE_ORIGIN_X, MAZE_ORIGIN_Y);
+        renderer.drawMonster(g2, W / 2.0, 150, 200);
+        renderer.drawHud(g2, gameLogic.hud());
+        renderer.drawObjective(g2, gameLogic.hud().objective, getWidth(), 14);
+        renderer.drawGhosts(g2, gameLogic.ghosts().ghosts(),
+                MAZE_ORIGIN_X, MAZE_ORIGIN_Y, gameLogic.elapsed());
+
+        // Step 1: full white flash for the first second.
+        if (t < 1.0) {
+            g2.setColor(Color.WHITE);
+            g2.fillRect(0, 0, W, H);
+        }
+
+        // Step 3: guilt value prominently, large red, over the scene.
+        g2.setFont(FontLoader.title());
+        g2.setColor(new Color(0xff4444));
+        drawCentered(g2, "GUILT: " + gameLogic.hud().guilt, H / 2 - 40);
+
+        // Step 4: fade to black over the final half second.
+        if (t > 2.0) {
+            double alpha = Math.min(1.0, (t - 2.0) / 0.5);
+            g2.setColor(new Color(0, 0, 0, (int) (alpha * 255)));
+            g2.fillRect(0, 0, W, H);
+        }
+    }
+
     /** Win screen (spec §9.3). */
     private void drawWin(Graphics2D g2) {
         g2.setFont(FontLoader.title());
@@ -229,15 +355,19 @@ public class GamePanel extends JPanel {
         g2.setColor(Color.WHITE);
         drawCentered(g2, "You thought your guilt would save you.", H / 3 + 100);
 
+        // Real HUD values: guilt (500 at the 10 s end, spec §15.1) + pellets.
         g2.setFont(FontLoader.title());
         g2.setColor(new Color(0xff4444));
-        drawCentered(g2, "Guilt: 500", H / 3 + 160);
+        drawCentered(g2, "Guilt: " + gameLogic.hud().guilt, H / 3 + 160);
+        g2.setFont(FontLoader.hud());
+        g2.setColor(Color.WHITE);
+        drawCentered(g2, "Pellets: " + gameLogic.hud().pellets, H / 3 + 200);
 
         double elapsed = gameLogic.elapsed();
         if ((elapsed * 2) % 1 < 0.5) {
             g2.setFont(FontLoader.hud());
             g2.setColor(new Color(0x88ff88));
-            drawCentered(g2, "Press R to play again", H / 3 + 220);
+            drawCentered(g2, "Press R to play again", H / 3 + 260);
         }
     }
 

@@ -70,7 +70,7 @@ public final class FontLoader {
         return loadPixelFont().deriveFont(Font.BOLD, 16f);
     }
 
-    /** Smaller font for the objective line beneath the maze. */
+    /** Smaller font for the objective line (upper-right corner). */
     public static Font objective() {
         return loadPixelFont().deriveFont(Font.BOLD, 12f);
     }

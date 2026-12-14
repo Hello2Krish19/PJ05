@@ -19,6 +19,9 @@ public class PacMan {
     /** Base speed in tiles per second (spec §13.1, Stage 1). */
     public static final double BASE_SPEED = 3.0;
 
+    /** Cheat (F key): speed multiplier applied to the base while active. */
+    public static final double SUPER_SPEED_FACTOR = 2.0;
+
     /** Default spawn: lower-center (spec §12.1). */
     public static final int SPAWN_COL = 8;
     public static final int SPAWN_ROW = 11;
@@ -49,6 +52,14 @@ public class PacMan {
 
     /** Base speed before proximity modulation (commit 3j, spec §13.3). */
     private double baseSpeedTiles;
+
+    // ── Cheat ───────────────────────────────────────────────────────────
+
+    /** F-key cheat: when true, effective speeds derive from a 2× base. */
+    private boolean superSpeed;
+
+    /** I-key cheat: when true, ghost contact and unsafe flashes cannot kill. */
+    private boolean invulnerable;
 
     // ── Appearance ────────────────────────────────────────────────────
 
@@ -87,6 +98,31 @@ public class PacMan {
     public Direction desired() { return desired; }
     public double speedTiles() { return speedTiles; }
     public double baseSpeedTiles() { return baseSpeedTiles; }
+
+    /** True while the F-key super-speed cheat is active. */
+    public boolean superSpeed() { return superSpeed; }
+
+    /** True while the I-key invulnerability cheat is active. */
+    public boolean invulnerable() { return invulnerable; }
+
+    /**
+     * Cheat (F key): toggle or set the super-speed state. While active,
+     * every tick that derives an effective speed should use
+     * {@link #superSpeedBase()} instead of the plain base, so the boost
+     * survives proximity modulation (spec §13.3).
+     */
+    public void setSuperSpeed(boolean on) { this.superSpeed = on; }
+
+    /** Base with the cheat multiplier applied (2× when active, else plain base). */
+    public double superSpeedBase() {
+        return baseSpeedTiles * (superSpeed ? SUPER_SPEED_FACTOR : 1.0);
+    }
+
+    /**
+     * Cheat (I key): toggle or set invulnerability. While active, ghost
+     * contact (Stage 1) and an unsafe Sub-Phase A flash cannot kill Pac-Man.
+     */
+    public void setInvulnerable(boolean on) { this.invulnerable = on; }
     public int animFrame() { return animFrame; }
     public Color color() { return color; }
 

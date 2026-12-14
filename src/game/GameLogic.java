@@ -7,7 +7,10 @@ import game.ghosts.GhostManager;
 import java.awt.Color;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Random;
+import java.util.Set;
 
 /**
  * Core game state machine (spec §11.1). Pure logic — no Swing dependency,
@@ -78,6 +81,49 @@ public class GameLogic {
     /** Number of ghosts killed in the current Stage 2 run (resets on entry). */
     private int stage2Kills;
 
+    // ── Commit 4d: Stage 2 completion → 5 s wait → MONSTER_REVEAL (spec §4.5, §3.6) ──
+    /** Wait duration before the monster reveal advances (spec §4.5). */
+    private static final double MONSTER_REVEAL_WAIT = 5.0;
+    /** Elapsed time at which the 5-second reveal wait began. */
+    private double monsterRevealStart;
+    /**
+     * Stage 1's pellet total, captured when Stage 2 ends (spec §3.6).
+     * Sub-Phase B restores exactly this many pellets.
+     */
+    private int totalPelletsCollected;
+
+    // ── Commit 5c: Sub-Phase B pellet restoration (spec §5.3) ───────────
+    /**
+     * Floor tiles on which a restored pellet has been dropped (spec §5.3).
+     * Membership is the duplicate guard: re-entering a tile in the set is a
+     * no-op (spec §16 test 10). Cleared on entry and on reset.
+     */
+    private final Set<Point> restoredPellets = new HashSet<>();
+
+    // ── Commit 5b: Sub-Phase A safe-square survival (spec §5.2) ─────────
+    /** Sub-Phase A state machine (rounds, safe square, flash). */
+    private final FinalSequence finalSeq = new FinalSequence();
+    /**
+     * Fear rate for the entire Final Sequence (spec §14.3): a constant
+     * 10 units per second, regardless of ghost proximity.
+     */
+    private static final double FINAL_SEQ_FEAR_RATE = 10.0;
+    /** RNG for random safe-square placement (spec §5.2 / §18). */
+    private final Random rng = new Random();
+
+    // ── Commit 5d: Sub-Phase C guilt countdown + ending reveal (spec §5.4, §15) ──
+    /** Sub-Phase C countdown duration (spec §5.4). */
+    private static final double SUB_PHASE_C_DURATION = 10.0;
+    /**
+     * Guilt base rate (spec §15.1): {@code guilt(t) = GUILT_BASE_RATE × t²}
+     * → 5 × 100 = 500 at the 10 s end.
+     */
+    private static final double GUILT_BASE_RATE = 5.0;
+    /** Elapsed time at which Sub-Phase C began. */
+    private double subPhaseCStart;
+    /** Elapsed time at which the ending reveal (ENDING) began. */
+    private double endingStart;
+
     public GameLogic() {
         reset();
     }
@@ -97,6 +143,12 @@ public class GameLogic {
         deathPositions.clear(); // commit 4c
         totalFearAtStageStart = 0; // commit 4c
         stage2Kills = 0; // commit 4c
+        monsterRevealStart = 0; // commit 4d
+        totalPelletsCollected = 0; // commit 4d
+        finalSeq.reset(); // commit 5b
+        restoredPellets.clear(); // commit 5c
+        subPhaseCStart = 0; // commit 5d
+        endingStart = 0; // commit 5d
     }
 
     /** The maze model, used by both rendering and (later) gameplay logic. */
@@ -126,8 +178,17 @@ public class GameLogic {
             tickStage1(dt);
         } else if (state == GameState.STAGE2) {
             tickStage2(dt);
+        } else if (state == GameState.MONSTER_REVEAL) {
+            tickMonsterReveal(dt);
+        } else if (state == GameState.SUB_PHASE_A) {
+            tickSubPhaseA(dt);
+        } else if (state == GameState.SUB_PHASE_B) {
+            tickSubPhaseB(dt);
+        } else if (state == GameState.SUB_PHASE_C) {
+            tickSubPhaseC(dt);
+        } else if (state == GameState.ENDING) {
+            tickEnding(dt);
         }
-        // Final Sequence ticks arrive in Phase 5.
     }
 
     /**
@@ -170,6 +231,216 @@ public class GameLogic {
                     && Math.abs(dy) < (pacHalf + gHalf)) {
                 killGhost(g);
             }
+        }
+        // Commit 4d (spec §4.5): all nine killed → 5-second wait, then the reveal.
+        if (stage2Kills >= TOTAL_STAGE2_GHOSTS) {
+            beginMonsterReveal();
+        }
+    }
+
+    /**
+     * Commit 4d (spec §4.5): begin the monster-reveal wait. Captures Stage 1's
+     * pellet total for Sub-Phase B (spec §3.6) and freezes Pac-Man's movement
+     * state so the 5 seconds play as a held beat.
+     */
+    private void beginMonsterReveal() {
+        state = GameState.MONSTER_REVEAL;
+        monsterRevealStart = elapsed;
+        totalPelletsCollected = hud.pellets;
+        pacMan.setFacing(null);
+        pacMan.setDesired(null);
+    }
+
+    /**
+     * Commit 4d (spec §4.5): the 5-second MONSTER_REVEAL hold. Nothing moves
+     * during the wait (all ghosts dead; Pac-Man frozen). When the wait
+     * completes, Pac-Man is parked at his spawn point and the game enters
+     * Sub-Phase A (the actual reveal render is commit 5a).
+     */
+    private void tickMonsterReveal(double dt) {
+        if (elapsed - monsterRevealStart >= MONSTER_REVEAL_WAIT) {
+            parkPacAtSpawn();
+            beginSubPhaseA(); // commit 5b: start round 1 of safe-square survival
+        }
+    }
+
+    /**
+     * Park Pac-Man at the lower-center spawn, stopped (used at the end of
+     * the MONSTER_REVEAL hold so Sub-Phase A begins from a known position).
+     */
+    private void parkPacAtSpawn() {
+        pacMan.setTile(PacMan.SPAWN_COL, PacMan.SPAWN_ROW);
+        pacMan.setProgress(0.0);
+        pacMan.setFacing(null);
+        pacMan.setDesired(null);
+    }
+
+    /**
+     * Commit 5b (spec §5.2): enter Sub-Phase A — safe-square survival.
+     * Pac-Man stays at the spawn tile where the reveal hold parked him;
+     * he can move freely from here. Bound the RNG/maze to the sub-phase
+     * machine and start round 1.
+     */
+    private void beginSubPhaseA() {
+        state = GameState.SUB_PHASE_A;
+        hud.objective = "Reach the safe square before the flash."; // spec §5.2
+        finalSeq.bind(maze, rng);
+        finalSeq.nextRound(); // round 1, fresh random safe square
+    }
+
+    /**
+     * Commit 5b (spec §5.2, §14.3): one Sub-Phase A tick.
+     * <p>
+     * Order (spec §11.4): input → update positions → collisions →
+     * HUD values → phase transitions.
+     * <ol>
+     *   <li>Pac-Man moves (full base speed — no ghosts alive, so
+     *       {@code applyProximitySpeeds} would be a no-op anyway).</li>
+     *   <li>Fear rises at a constant 10/s (spec §14.3).</li>
+     *   <li>The sub-phase machine advances: round timer → flash fire
+     *       (DEATH if Pac-Man is not on the safe tile) → next round →
+     *       after round 3's flash, enter SUB_PHASE_B (commit 5c).</li>
+     * </ol>
+     */
+    private void tickSubPhaseA(double dt) {
+        // Pac-Man keeps his Stage 2 speed (red, 4.5 base) — no ghosts to
+        // modulate against (applyProximitySpeeds only runs in Stage 1/2).
+        // The F-key cheat (2× base) is applied here explicitly.
+        pacMan.setEffectiveSpeed(pacMan.superSpeedBase());
+        tickPacMan(dt);
+
+        // Fear: constant 10/s through the Final Sequence (spec §14.3).
+        fearValue += FINAL_SEQ_FEAR_RATE * dt;
+        if (fearValue < 0) fearValue = 0;
+        hud.fear = (int) fearValue;
+
+        // Advance the round/flash state machine.
+        int outcome = finalSeq.tick(dt, pacMan.tileCol(), pacMan.tileRow());
+        switch (outcome) {
+            case FinalSequence.OUTCOME_DEATH:
+                if (pacMan.invulnerable()) return; // I-key cheat: survive the flash
+                state = GameState.DEATH; // spec §16 test 9
+                return;
+            case FinalSequence.OUTCOME_ALL_ROUNDS_DONE:
+                // 5c: SUB_PHASE_B; parked here for now via the skip route.
+                beginSubPhaseB();
+                return;
+            default:
+                break; // OUTCOME_CONTINUE / OUTCOME_FLASH_FIRED: nothing else to do
+        }
+    }
+
+    /**
+     * Commit 5c (spec §5.3): enter Sub-Phase B — pellet restoration.
+     * <p>
+     * The {@code Pellets} counter is reset to Stage 1's total
+     * ({@link #totalPelletsCollected}) and decreases as Pac-Man walks the
+     * maze, re-lighting a pellet on each new floor tile he visits. No
+     * ghosts are present (spec §18) and the maze is unchanged (spec §12.3).
+     * Pac-Man is not re-parked: he continues from wherever Sub-Phase A
+     * left him.
+     */
+    private void beginSubPhaseB() {
+        state = GameState.SUB_PHASE_B;
+        restoredPellets.clear(); // fresh run of the restoration walk
+        hud.pellets = totalPelletsCollected; // counter drops back to the total
+        hud.objective = "Restore the pellets."; // spec §5.3
+    }
+
+    /**
+     * Commit 5c (spec §5.3, §14.3, §16 tests 10/11): one Sub-Phase B tick.
+     * <ol>
+     *   <li>Pac-Man moves (full Stage 2 speed; no ghosts to modulate).</li>
+     *   <li>Fear rises at the constant Final Sequence rate (10/s).</li>
+     *   <li>Restoration check: when Pac-Man is at a tile center on a floor
+     *       tile, the first time ({@code restoredPellets.add} succeeds) a
+     *       pellet is "dropped" there and the counter decrements.
+     *       Re-entries are no-ops (spec §16 test 10).</li>
+     *   <li>Completion: restored count == Stage 1 total → SUB_PHASE_C
+     *       (spec §10 / §16 test 11).</li>
+     * </ol>
+     */
+    private void tickSubPhaseB(double dt) {
+        // No ghosts to modulate against; keep the current base (with the
+        // F-key cheat, if active) as the effective speed.
+        pacMan.setEffectiveSpeed(pacMan.superSpeedBase());
+        tickPacMan(dt);
+
+        // Fear: constant 10/s through the Final Sequence (spec §14.3).
+        fearValue += FINAL_SEQ_FEAR_RATE * dt;
+        if (fearValue < 0) fearValue = 0;
+        hud.fear = (int) fearValue;
+
+        // Restore a pellet the first time Pac-Man reaches a floor tile
+        // center. Set membership doubles as the no-duplicates guard.
+        int col = pacMan.tileCol();
+        int row = pacMan.tileRow();
+        if (pacMan.isAtTileCenter() && maze.isFloor(col, row)
+                && restoredPellets.add(new Point(col, row))) {
+            hud.pellets--;
+        }
+
+        // All Stage 1 pellets restored → Sub-Phase C (spec §10).
+        if (restoredPellets.size() >= totalPelletsCollected) {
+            beginSubPhaseC();
+        }
+    }
+
+    /**
+     * Commit 5d (spec §5.4): enter Sub-Phase C — the 10-second guilt
+     * countdown. The Guilt counter becomes visible (spec §6.2) and climbs
+     * quadratically from 0 (spec §15.1).
+     */
+    private void beginSubPhaseC() {
+        state = GameState.SUB_PHASE_C;
+        hud.objective = "You thought your guilt would save you."; // spec §5.4
+        hud.showGuilt = true;
+        hud.guilt = 0;
+        subPhaseCStart = elapsed;
+    }
+
+    /**
+     * Commit 5d (spec §5.4, §15.1): one Sub-Phase C tick. No safe square is
+     * provided (spec §5.4); Pac-Man is frozen, guilt accelerates
+     * ({@code 5·t²}), fear keeps rising at 10/s (spec §14.3). After 10 s the
+     * ending reveal begins.
+     */
+    private void tickSubPhaseC(double dt) {
+        double t = elapsed - subPhaseCStart;
+        if (t > SUB_PHASE_C_DURATION) t = SUB_PHASE_C_DURATION;
+        hud.guilt = (int) (GUILT_BASE_RATE * t * t);
+        fearValue += FINAL_SEQ_FEAR_RATE * dt;
+        if (fearValue < 0) fearValue = 0;
+        hud.fear = (int) fearValue;
+        if (t >= SUB_PHASE_C_DURATION) {
+            beginEnding();
+        }
+    }
+
+    /**
+     * Commit 5d (spec §5.4): the ending reveal. Steps 1–5 over ~2.5 s:
+     * white flash, the nine ghosts return as grey non-interactive sprites at
+     * the Stage 2 spawn row (user-requested — death positions unused), guilt
+     * shown prominently, fade to black, then WIN.
+     */
+    private void beginEnding() {
+        state = GameState.ENDING;
+        endingStart = elapsed;
+        ghosts.spawnEndingGhosts(maze); // spec §5.4 step 2 (grey, row 1)
+    }
+
+    /**
+     * Commit 5d (spec §5.4): ending reveal timing.
+     * <pre>
+     *   0.0–1.0 s  white flash (step 1)
+     *   1.0–2.0 s  grey ghosts hold, guilt prominent (step 2)
+     *   2.0–2.5 s  fade to black (step 4)
+     *   2.5 s      WIN (step 5)
+     * </pre>
+     */
+    private void tickEnding(double dt) {
+        if (elapsed - endingStart >= 2.5) {
+            state = GameState.WIN;
         }
     }
 
@@ -257,11 +528,12 @@ public class GameLogic {
      */
     private void applyProximitySpeeds() {
         double d = nearestGhostDist();
+        // superSpeedBase() folds in the F-key 2× cheat (see PacMan).
         if (d < Double.MAX_VALUE) {
-            pacMan.setEffectiveSpeed(pacMan.baseSpeedTiles()
+            pacMan.setEffectiveSpeed(pacMan.superSpeedBase()
                     * (PAC_FAR_FACTOR + (PAC_NEAR_FACTOR - PAC_FAR_FACTOR) / (1.0 + d)));
         } else {
-            pacMan.setEffectiveSpeed(pacMan.baseSpeedTiles());
+            pacMan.setEffectiveSpeed(pacMan.superSpeedBase());
         }
     }
 
@@ -318,6 +590,7 @@ public class GameLogic {
      * (26 > 22 = combined half-widths), while co-located ones do.
      */
     private boolean checkGhostCollision() {
+        if (pacMan.invulnerable()) return false; // I-key cheat: no death
         double pacHalf = (Maze.TILE - 4) / 2.0;
         double px = pacMan.pixelX(0), py = pacMan.pixelY(0);
         for (Ghost g : ghosts.ghosts()) {
@@ -515,6 +788,32 @@ public class GameLogic {
     }
 
     /**
+     * CHEAT (F key, not in spec): toggle Pac-Man's 2× super speed.
+     * <p>
+     * The boost is stored on the entity as a multiplier over its base
+     * ({@code PacMan.superSpeedBase()}). Stage 1/2 re-derive the effective
+     * speed from that base every tick via {@link #applyProximitySpeeds()},
+     * so the cheat survives proximity modulation; the ghost-free Final
+     * Sequence ticks apply {@code superSpeedBase()} directly. A restart
+     * clears the cheat (fresh {@code PacMan} starts with it off).
+     */
+    public void handleSuperSpeedToggle() {
+        pacMan.setSuperSpeed(!pacMan.superSpeed());
+        // Apply immediately so the very next movement tick is already boosted.
+        pacMan.setEffectiveSpeed(pacMan.superSpeedBase());
+    }
+
+    /**
+     * CHEAT (I key, not in spec): toggle Pac-Man invulnerability.
+     * While active, ghost contact in Stage 1 and an unsafe Sub-Phase A
+     * flash cannot kill Pac-Man (Stage 2 already cannot). Like the F-key
+     * cheat, it lives on the entity and a restart clears it.
+     */
+    public void handleInvulnerabilityToggle() {
+        pacMan.setInvulnerable(!pacMan.invulnerable());
+    }
+
+    /**
      * DEBUG WORKAROUND: N key — skip to the next state in the chain.
      * STAGE1 -> STAGE2 -> MONSTER_REVEAL -> SUB_PHASE_A -> SUB_PHASE_B
      * -> SUB_PHASE_C -> WIN. When skipping out of STAGE2, the remaining
@@ -535,18 +834,22 @@ public class GameLogic {
                         g.setAlive(false);
                     }
                 }
-                state = GameState.MONSTER_REVEAL;
+                beginMonsterReveal();
                 break;
             case MONSTER_REVEAL:
-                state = GameState.SUB_PHASE_A;
+                parkPacAtSpawn();
+                beginSubPhaseA();
                 break;
             case SUB_PHASE_A:
-                state = GameState.SUB_PHASE_B;
+                beginSubPhaseB();
                 break;
             case SUB_PHASE_B:
-                state = GameState.SUB_PHASE_C;
+                beginSubPhaseC();
                 break;
             case SUB_PHASE_C:
+                beginEnding();
+                break;
+            case ENDING:
                 state = GameState.WIN;
                 break;
             default:
@@ -570,6 +873,43 @@ public class GameLogic {
     /** Number of Stage 2 ghosts killed in the current run (0–9). */
     public int stage2Kills() {
         return stage2Kills;
+    }
+
+    /**
+     * Commit 4d (spec §3.6): Stage 1's pellet total, captured when Stage 2
+     * ends. Sub-Phase B restores exactly this many pellets.
+     */
+    public int totalPelletsCollected() {
+        return totalPelletsCollected;
+    }
+
+    /**
+     * Commit 5c (spec §5.3): floor tiles already carrying a restored pellet.
+     * Exposed for rendering (the pellet overlay) and for tests. Unmodifiable.
+     */
+    public Set<Point> restoredPellets() {
+        return Collections.unmodifiableSet(restoredPellets);
+    }
+
+    /** Elapsed time at which the monster-reveal wait began (commit 4d). */
+    public double monsterRevealStart() {
+        return monsterRevealStart;
+    }
+
+    /**
+     * Commit 5d (spec §5.4): elapsed time at which the ending reveal began.
+     * Read by rendering to time the flash / fade beats.
+     */
+    public double endingStart() {
+        return endingStart;
+    }
+
+    /**
+     * Commit 5b (spec §5.2): the Sub-Phase A state machine, exposed for
+     * rendering (safe-square tile, flash state/timer) and for tests.
+     */
+    public FinalSequence finalSeq() {
+        return finalSeq;
     }
 
     /** Directly set state (for testing and debug forcing). */
