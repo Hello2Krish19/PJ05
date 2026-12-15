@@ -13,4 +13,12 @@ I encouraged it to fill in as much minutia as possible about how it wanted to im
 
 Step 2.5: Because Zoo was taking so long, I would often stop it and prompt it with "Anything left to do? Any creative liberties you took while working?" I read the plan.md, and did some small by-hand edits as I read through and noticed any odd behavior.
 
-Step 3: Implement commit by commit. 
+Step 3: Implement commit by commit. I had Zoo build one commit from plan.md at a time. After each one I ran the game and the tests. If something felt off, I told it what to change and it fixed it.
+
+Step 4: Keep the plan up to date. When the code drifted from the spec, I updated spec.md and plan.md so they matched. That kept later commits from going the wrong way.
+
+Step 5: Add tests. Each big feature got a small test file. The ghosts, pellets, and stages all have one.
+
+Step 6: Add a few helper keys. I added keys to skip ahead and to turn on extra speed or safety. They made testing the later stages much faster.
+
+Step 7: Wrap up. I wrote the README and the reflection, and did a last check that the game ran from a fresh copy.
